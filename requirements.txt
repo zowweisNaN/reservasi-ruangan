@@ -1,0 +1,5 @@
+rich>=13.7.0
+
+# Uncomment saat integrasi database MySQL pada commit berikutnya:
+# mysql-connector-python>=8.3.0
+# python-dotenv>=1.0.1

@@ -146,7 +146,7 @@ def _load_local_snapshot() -> Tuple[List[RoomStatusInfo], Dict[int, List[Booking
 
 
 def get_rooms_with_status() -> List[RoomStatusInfo]:
-    """Mengambil daftar ruangan beserta status warna (Merah/Hijau/Kuning)."""
+    """Mengambil daft ar ruangan beserta status warna (Merah/Hijau/Kuning)."""
     rooms, _ = _load_local_snapshot()
     return rooms
 
