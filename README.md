@@ -33,7 +33,7 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
 ```text
 reservasi-ruangan/
 ├── main.py              # Entry point & navigasi TUI
-├── ui_screens.py        # Tampilan TUI Rich (daftar ruangan & jadwal)
+├── ui_screens.py        # Satu file TUI: Bagian 1 Zyuun (tabel), Bagian 2 Zowwe (seleksi), Bagian 3 shared (layout)
 ├── db.py                # Penyedia data lokal & stub integrasi MySQL / Tahap 4
 ├── models.py            # Penentuan warna status & formatter tanggal/waktu
 ├── config.py            # Template konfigurasi koneksi MySQL (.env)

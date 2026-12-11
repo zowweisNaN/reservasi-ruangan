@@ -1,0 +1,247 @@
+"""Tampilan TUI dalam satu file, dibagi per bagian.
+
+  BAGIAN 1 - ZYUUN: tabel daftar ruangan dan status
+  BAGIAN 2 - ZOWWE: seleksi ruangan dan jadwal ruangan terpilih
+  BAGIAN 3 - SHARED: header, footer, layout, render, placeholder
+
+Aturan: masing-masing hanya edit bagiannya; jangan menulis ulang bagian orang lain.
+"""
+
+from datetime import datetime
+from typing import List, Optional
+
+from rich.console import Console, Group
+from rich.layout import Layout
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from models import (
+    BookingInfo,
+    RoomStatus,
+    RoomStatusInfo,
+    format_date,
+    format_time_range,
+)
+
+
+# =============================================================================
+# BAGIAN 1 - ZYUUN: Tabel daftar ruangan dan status
+# =============================================================================
+
+def status_badge(room: RoomStatusInfo) -> Text:
+    """Membuat badge status ruangan (merah/hijau/kuning)."""
+    badge = Text()
+    if room.status == RoomStatus.BOOKED:
+        badge.append(f"[MERAH] {room.status_label}", style="bold red")
+    elif room.status == RoomStatus.AVAILABLE:
+        badge.append(f"[HIJAU] {room.status_label}", style="bold green")
+    else:
+        badge.append(f"[KUNING] {room.status_label}", style="bold yellow")
+
+    if room.next_info:
+        badge.append(f"\n  ({room.next_info})", style="dim")
+    return badge
+
+
+def build_rooms_table(rooms: List[RoomStatusInfo], selected_index: int) -> Table:
+    """Membuat tabel daftar ruangan beserta marker seleksi."""
+    table = Table(show_header=False, box=None, expand=True, pad_edge=False)
+    table.add_column("Marker", width=3, no_wrap=True)
+    table.add_column("Ruangan")
+
+    for idx, room in enumerate(rooms):
+        is_selected = idx == selected_index
+        marker = Text(">" if is_selected else " ", style="bold cyan")
+        info = Text()
+        name_style = "bold white on grey19" if is_selected else "bold white"
+        info.append(f"{idx + 1}. {room.name}", style=name_style)
+        info.append(f" ({room.code})\n", style="dim")
+        info.append_text(status_badge(room))
+        table.add_row(marker, info)
+        if idx < len(rooms) - 1:
+            table.add_row("", Text(""))
+
+    return table
+
+
+def build_rooms_panel(rooms: List[RoomStatusInfo], selected_index: int) -> Panel:
+    """Membuat panel [1] daftar ruangan dan status."""
+    if not rooms:
+        return Panel(
+            Text("Belum ada data ruangan di database.", style="yellow"),
+            title="[1] Daftar Ruangan & Status",
+            border_style="blue",
+        )
+
+    return Panel(
+        build_rooms_table(rooms, selected_index),
+        title="[1] Daftar Ruangan & Status",
+        border_style="blue",
+    )
+
+
+# =============================================================================
+# BAGIAN 2 - ZOWWE: Seleksi ruangan dan jadwal ruangan terpilih
+# =============================================================================
+
+def build_schedule_table(upcoming_bookings: List[BookingInfo]) -> Table:
+    """Membuat tabel jadwal booking untuk ruangan terpilih."""
+    table = Table(expand=True, show_lines=False, header_style="bold cyan")
+    table.add_column("Tanggal", no_wrap=True)
+    table.add_column("Jam", no_wrap=True)
+    table.add_column("Kegiatan")
+    table.add_column("Peminjam")
+    table.add_column("Status", no_wrap=True)
+
+    if upcoming_bookings:
+        for booking in upcoming_bookings:
+            status_style = "green" if booking.status == "confirmed" else "yellow"
+            table.add_row(
+                format_date(booking.start_datetime),
+                format_time_range(booking.start_datetime, booking.end_datetime),
+                booking.title,
+                booking.user_name,
+                Text(booking.status.capitalize(), style=status_style),
+            )
+    else:
+        table.add_row("-", "-", "Belum ada jadwal mendatang", "-", "-")
+
+    return table
+
+
+def build_selection_detail(
+    room: RoomStatusInfo,
+    upcoming_bookings: List[BookingInfo],
+) -> Text:
+    """Membuat teks detail booking aktif/terdekat untuk ruangan terpilih."""
+    detail = Text()
+    highlight = room.active_booking or room.next_booking
+    detail.append("\nDetail Booking Aktif / Terdekat:\n", style="bold white")
+    if highlight is not None:
+        detail.append(f"- Kegiatan : {highlight.title}\n")
+        detail.append(f"- Peminjam : {highlight.user_name}\n")
+        detail.append(
+            f"- Waktu    : {format_date(highlight.start_datetime)} "
+            f"{format_time_range(highlight.start_datetime, highlight.end_datetime)}\n"
+        )
+        detail.append(f"- Status   : {highlight.status.capitalize()}")
+    else:
+        detail.append("- Tidak ada booking aktif maupun terjadwal.", style="dim")
+    return detail
+
+
+def build_schedule_panel(
+    room: Optional[RoomStatusInfo],
+    upcoming_bookings: List[BookingInfo],
+) -> Panel:
+    """Membuat panel [2] jadwal ruangan terpilih."""
+    if room is None:
+        return Panel(
+            Text("Pilih ruangan untuk melihat jadwal.", style="dim"),
+            title="[2] Jadwal Ruangan Terpilih",
+            border_style="blue",
+        )
+
+    header_info = Text()
+    header_info.append(f"Ruangan: {room.name} ", style="bold white")
+    header_info.append(f"({room.building} | Kapasitas: {room.capacity})\n", style="dim")
+    header_info.append("Status Saat Ini: ", style="white")
+    header_info.append(room.status_label, style=f"bold {room.color}")
+
+    body = Group(
+        header_info,
+        Text(""),
+        build_schedule_table(upcoming_bookings),
+        build_selection_detail(room, upcoming_bookings),
+    )
+    return Panel(body, title="[2] Jadwal Ruangan Terpilih", border_style="blue")
+
+
+def build_header(user_label: str, auto_refresh: bool = True) -> Panel:
+    now_str = datetime.now().strftime("%H:%M:%S")
+    title = Text(no_wrap=True, overflow="ellipsis")
+    title.append("KAMPUS ROOM RESERVATION TUI", style="bold cyan")
+    title.append(f" | {user_label}", style="white")
+    title.append(f" | {now_str}", style="dim")
+    if auto_refresh:
+        title.append(" [AUTO]", style="bold green")
+    return Panel(title, border_style="cyan", padding=(0, 1))
+
+
+def build_footer(status_message: str = "") -> Panel:
+    controls = (
+        "[W/S atau Panah] Pilih Ruangan   "
+        "[R] Refresh   "
+        "[B] Booking (TODO)   "
+        "[C] Batalkan (TODO)   "
+        "[Q] Keluar"
+    )
+    content = Text()
+    content.append(controls, style="bold white")
+    if status_message:
+        content.append(f"\nInfo: {status_message}", style="yellow")
+    return Panel(content, border_style="cyan", padding=(0, 1))
+
+
+def build_dashboard_layout(
+    rooms: List[RoomStatusInfo],
+    selected_index: int,
+    upcoming_bookings: List[BookingInfo],
+    user_label: str = "Nanda (Mahasiswa)",
+    status_message: str = "",
+    auto_refresh: bool = True,
+) -> Layout:
+    """Menyusun Layout Rich untuk dashboard TUI (dipakai oleh Live auto_refresh)."""
+    selected_room = rooms[selected_index] if rooms and 0 <= selected_index < len(rooms) else None
+
+    layout = Layout()
+    layout.split_column(
+        Layout(name="header", size=3),
+        Layout(name="main", ratio=1),
+        Layout(name="footer", size=4 if status_message else 3),
+    )
+    layout["main"].split_row(
+        Layout(name="left", ratio=2),
+        Layout(name="right", ratio=3),
+    )
+
+    layout["header"].update(build_header(user_label=user_label, auto_refresh=auto_refresh))
+    layout["left"].update(build_rooms_panel(rooms=rooms, selected_index=selected_index))
+    layout["right"].update(
+        build_schedule_panel(room=selected_room, upcoming_bookings=upcoming_bookings)
+    )
+    layout["footer"].update(build_footer(status_message=status_message))
+    return layout
+
+
+def render_dashboard(
+    console: Console,
+    rooms: List[RoomStatusInfo],
+    selected_index: int,
+    upcoming_bookings: List[BookingInfo],
+    user_label: str = "Nanda (Mahasiswa)",
+    status_message: str = "",
+    auto_refresh: bool = True,
+) -> None:
+    """Merender layar dashboard TUI ke terminal (mode non-Live)."""
+    layout = build_dashboard_layout(
+        rooms=rooms,
+        selected_index=selected_index,
+        upcoming_bookings=upcoming_bookings,
+        user_label=user_label,
+        status_message=status_message,
+        auto_refresh=auto_refresh,
+    )
+    console.clear()
+    console.print(layout)
+
+
+def show_booking_form_placeholder() -> str:
+    """Placeholder untuk Tahap 4: form pembuatan booking & validasi bentrok."""
+    return "Fitur [B] Booking Ruangan belum diimplementasikan (Tahap 4 — tugas commit berikutnya)."
+
+
+def show_cancel_booking_placeholder() -> str:
+    """Placeholder untuk Tahap 4: pembatalan/pengubahan jadwal booking."""
+    return "Fitur [C] Batalkan Booking Not existed yet."
