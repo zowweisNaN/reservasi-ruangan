@@ -158,15 +158,100 @@ def build_schedule_panel(
     return Panel(body, title="[2] Jadwal Ruangan Terpilih", border_style="blue")
 
 
-def build_header(user_label: str, auto_refresh: bool = True) -> Panel:
+PRIMAKARA_LOGO_ASCII = """\
+                                        @@@@@@
+                                       @@@@@@@@@
+                                     @@@@@@@@@@@
+                                    @@@@@@  @@@@@
+                                  @@@@@
+                    ############ @@@@@@@ #################
+                     #########  @@@@@@  ###################
+                               @@@@@               #######
+                             @@@@@@        @@@@@ ########
+                            @@@@@          @@@@@ #####
+                           @@@@@        ## @@@@@  #
+                         @@@@@@     ###### @@@@@
+                        @@@@@   ########## @@@@@
+                       @@@@@  #########    @@@@@
+                      @@@@@ #######        @@@@@
+                       @@@@ #####           @@@@
+                          ##                 @@@
+"""
+
+HEADER_LOGO_LINES = len(PRIMAKARA_LOGO_ASCII.splitlines())
+HEADER_HEIGHT = HEADER_LOGO_LINES + 2
+COMPACT_HEADER_SIZE = 3
+
+
+def _colored_logo(text: str) -> Text:
+    """Render ASCII logo dengan warna: @ = 149FA9, # = 1C2A58."""
+    logo = Text()
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
+        if idx:
+            logo.append("\n")
+        for char in line:
+            if char == "@":
+                logo.append(char, style="#149FA9")
+            elif char == "#":
+                logo.append(char, style="#1C2A58")
+            else:
+                logo.append(char)
+    return logo
+
+
+def _use_full_header() -> bool:
+    console = Console()
+    return console.width >= 120 and console.height >= HEADER_HEIGHT + 8
+
+
+def build_header(
+    user_label: str,
+    auto_refresh: bool = True,
+    full_logo: bool | None = None,
+) -> Panel:
     now_str = datetime.now().strftime("%H:%M:%S")
-    title = Text(no_wrap=True, overflow="ellipsis")
-    title.append("KAMPUS ROOM RESERVATION TUI", style="bold cyan")
-    title.append(f" | {user_label}", style="white")
-    title.append(f" | {now_str}", style="dim")
+    if full_logo is None:
+        full_logo = _use_full_header()
+
+    if not full_logo:
+        title = Text(no_wrap=True, overflow="ellipsis")
+        title.append("APLIKASI PEMINJAMAN RUANGAN", style="bold cyan")
+        title.append(f" | {user_label}", style="white")
+        title.append(f" | {now_str}", style="dim")
+        if auto_refresh:
+            title.append(" [AUTO]", style="bold green")
+        return Panel(title, border_style="cyan", padding=(0, 1))
+
+    logo = _colored_logo(PRIMAKARA_LOGO_ASCII)
+    last_line = f"{user_label} | {now_str}"
     if auto_refresh:
-        title.append(" [AUTO]", style="bold green")
-    return Panel(title, border_style="cyan", padding=(0, 1))
+        last_line += " [AUTO]"
+    title_lines = [
+        ("APLIKASI PEMINJAMAN RUANGAN", "bold cyan"),
+        ("PRIMAKARA UNIVERSITY", "bold white"),
+        (last_line, "dim"),
+    ]
+
+    pad_top = max(0, (HEADER_LOGO_LINES - len(title_lines)) // 2)
+    pad_bottom = max(0, HEADER_LOGO_LINES - len(title_lines) - pad_top)
+
+    title_block = Text()
+    for _ in range(pad_top):
+        title_block.append("\n")
+    for idx, (text, style) in enumerate(title_lines):
+        if idx:
+            title_block.append("\n")
+        title_block.append(text, style=style)
+    for _ in range(pad_bottom):
+        title_block.append("\n")
+
+    table = Table(show_header=False, box=None, expand=True, padding=0, pad_edge=False)
+    table.add_column("logo", no_wrap=True)
+    table.add_column("title", ratio=1, justify="left")
+    table.add_row(logo, title_block)
+
+    return Panel(table, border_style="cyan", padding=(0, 1))
 
 
 def build_footer(status_message: str = "") -> Panel:
@@ -195,9 +280,12 @@ def build_dashboard_layout(
     """Menyusun Layout Rich untuk dashboard TUI (dipakai oleh Live auto_refresh)."""
     selected_room = rooms[selected_index] if rooms and 0 <= selected_index < len(rooms) else None
 
+    full_header = _use_full_header()
+    header_size = HEADER_HEIGHT if full_header else COMPACT_HEADER_SIZE
+
     layout = Layout()
     layout.split_column(
-        Layout(name="header", size=3),
+        Layout(name="header", size=header_size),
         Layout(name="main", ratio=1),
         Layout(name="footer", size=4 if status_message else 3),
     )
@@ -206,7 +294,13 @@ def build_dashboard_layout(
         Layout(name="right", ratio=3),
     )
 
-    layout["header"].update(build_header(user_label=user_label, auto_refresh=auto_refresh))
+    layout["header"].update(
+        build_header(
+            user_label=user_label,
+            auto_refresh=auto_refresh,
+            full_logo=full_header,
+        )
+    )
     layout["left"].update(build_rooms_panel(rooms=rooms, selected_index=selected_index))
     layout["right"].update(
         build_schedule_panel(room=selected_room, upcoming_bookings=upcoming_bookings)
