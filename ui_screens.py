@@ -159,23 +159,23 @@ def build_schedule_panel(
 
 
 PRIMAKARA_LOGO_ASCII = """\
-                                        @@@@@@
-                                       @@@@@@@@@
-                                     @@@@@@@@@@@
-                                    @@@@@@  @@@@@
-                                  @@@@@
-                    ############ @@@@@@@ #################
-                     #########  @@@@@@  ###################
-                               @@@@@               #######
-                             @@@@@@        @@@@@ ########
-                            @@@@@          @@@@@ #####
-                           @@@@@        ## @@@@@  #
-                         @@@@@@     ###### @@@@@
-                        @@@@@   ########## @@@@@
-                       @@@@@  #########    @@@@@
-                      @@@@@ #######        @@@@@
-                       @@@@ #####           @@@@
-                          ##                 @@@
+                    @@@@@@
+                   @@@@@@@@@
+                 @@@@@@@@@@@
+                @@@@@@  @@@@@
+              @@@@@
+############ @@@@@@@ #################
+ #########  @@@@@@  ###################
+           @@@@@               #######
+         @@@@@@        @@@@@ ########
+        @@@@@          @@@@@ #####
+       @@@@@        ## @@@@@  #
+     @@@@@@     ###### @@@@@
+    @@@@@   ########## @@@@@
+   @@@@@  #########    @@@@@
+  @@@@@ #######        @@@@@
+   @@@@ #####           @@@@
+      ##                 @@@
 """
 
 HEADER_LOGO_LINES = len(PRIMAKARA_LOGO_ASCII.splitlines())
@@ -224,6 +224,12 @@ def build_header(
         return Panel(title, border_style="cyan", padding=(0, 1))
 
     logo = _colored_logo(PRIMAKARA_LOGO_ASCII)
+    console = Console()
+    separator_width = 3
+    separator = Text(
+        "\n".join("│" for _ in range(HEADER_LOGO_LINES)),
+        style="cyan",
+    )
     last_line = f"{user_label} | {now_str}"
     if auto_refresh:
         last_line += " [AUTO]"
@@ -236,20 +242,28 @@ def build_header(
     pad_top = max(0, (HEADER_LOGO_LINES - len(title_lines)) // 2)
     pad_bottom = max(0, HEADER_LOGO_LINES - len(title_lines) - pad_top)
 
-    title_block = Text()
+    # Blok judul di-center di kolom sisanya, tapi barisnya tetap justify left.
+    logo_width = max(len(line) for line in PRIMAKARA_LOGO_ASCII.splitlines())
+    title_width = max(0, console.width - 2 - logo_width - separator_width)
+    leading = max(0, (title_width - max(len(text) for text, _ in title_lines)) // 2)
+
+    title_block = Text(no_wrap=True, overflow="ellipsis")
     for _ in range(pad_top):
         title_block.append("\n")
     for idx, (text, style) in enumerate(title_lines):
         if idx:
             title_block.append("\n")
-        title_block.append(text, style=style)
+        if text:
+            title_block.append(" " * leading)
+            title_block.append(text, style=style)
     for _ in range(pad_bottom):
         title_block.append("\n")
 
     table = Table(show_header=False, box=None, expand=True, padding=0, pad_edge=False)
     table.add_column("logo", no_wrap=True)
+    table.add_column("separator", width=separator_width, justify="center")
     table.add_column("title", ratio=1, justify="left")
-    table.add_row(logo, title_block)
+    table.add_row(logo, separator, title_block)
 
     return Panel(table, border_style="cyan", padding=(0, 1))
 
