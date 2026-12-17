@@ -3,18 +3,20 @@
 import os
 import sys
 import time
-from typing import List, Tuple
+from datetime import datetime
+from typing import List, Optional, Tuple
 
 from rich.console import Console
 from rich.live import Live
 
+import db
 from db import get_rooms_with_status, get_upcoming_bookings
-from models import BookingInfo, RoomStatusInfo
+from models import BookingInfo, RoomStatusInfo, format_date, format_time_range
 from ui_screens import (
     build_dashboard_layout,
     render_dashboard,
-    show_booking_form_placeholder,
-    show_cancel_booking_placeholder,
+    build_booking_form_panel,
+    build_cancel_form_panel,
 )
 
 AUTO_REFRESH = True
@@ -102,11 +104,106 @@ def _handle_command(
             return num - 1, "", False
     if cmd == "R":
         return selected_index, "Data berhasil diperbarui.", False
-    if cmd == "B":
-        return selected_index, show_booking_form_placeholder(), False
-    if cmd == "C":
-        return selected_index, show_cancel_booking_placeholder(), False
     return selected_index, "", False
+
+
+def _parse_datetime_input(date_raw: str, time_raw: str) -> datetime:
+    """Memparsing tanggal dan jam dari input form booking."""
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            day = datetime.strptime(date_raw.strip(), fmt).date()
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError("Format tanggal harus YYYY-MM-DD atau DD/MM/YYYY.")
+
+    clock_raw = time_raw.strip().replace(".", ":")
+    for fmt in ("%H:%M", "%H%M"):
+        try:
+            clock = datetime.strptime(clock_raw, fmt).time()
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError("Format jam harus HH.MM atau HH:MM.")
+    return datetime.combine(day, clock)
+
+
+def _selected_room(
+    rooms: List[RoomStatusInfo],
+    selected_index: int,
+) -> Optional[RoomStatusInfo]:
+    if rooms and 0 <= selected_index < len(rooms):
+        return rooms[selected_index]
+    return None
+
+
+def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index: int) -> str:
+    """Form pembuatan booking; mengembalikan pesan status untuk dashboard."""
+    room = _selected_room(rooms, selected_index)
+    if room is None:
+        return "Pilih ruangan terlebih dahulu."
+    if not room.is_active:
+        return f"Ruangan {room.name} sedang maintenance dan tidak bisa dipinjam."
+
+    while True:
+        console.clear()
+        console.print(build_booking_form_panel(room))
+        title = input("Nama kegiatan (kosong = batal): ").strip()
+        if not title:
+            return "Booking dibatalkan."
+
+        default_date = datetime.now().strftime("%Y-%m-%d")
+        date_raw = input(f"Tanggal YYYY-MM-DD [default {default_date}]: ").strip() or default_date
+        start_raw = input("Jam mulai HH.MM: ").strip()
+        end_raw = input("Jam selesai HH.MM: ").strip()
+
+        try:
+            start_dt = _parse_datetime_input(date_raw, start_raw)
+            end_dt = _parse_datetime_input(date_raw, end_raw)
+            booking_id = db.create_booking(
+                room.id, db.CURRENT_USER_ID, title, start_dt, end_dt
+            )
+            return (
+                f"Booking berhasil #{booking_id}: {title} "
+                f"({format_date(start_dt)} {format_time_range(start_dt, end_dt)})"
+            )
+        except ValueError as exc:
+            console.print(f"[red]Gagal:[/] {exc}")
+            if input("Coba lagi? [Y/n]: ").strip().lower() in ("n", "tidak", "no"):
+                return "Booking dibatalkan."
+
+
+def _cancel_form(console: Console, rooms: List[RoomStatusInfo], selected_index: int) -> str:
+    """Form pembatalan booking milik sendiri; mengembalikan pesan status."""
+    room = _selected_room(rooms, selected_index)
+    if room is None:
+        return "Pilih ruangan terlebih dahulu."
+
+    bookings = db.get_upcoming_bookings(room.id)
+    if not bookings:
+        return "Tidak ada booking aktif atau mendatang untuk ruangan ini."
+
+    console.clear()
+    console.print(build_cancel_form_panel(room, bookings))
+    raw = input("Nomor booking yang ingin dibatalkan (kosong = batal): ").strip()
+    if not raw:
+        return "Pembatalan dibatalkan."
+    if not raw.isdigit():
+        return "Nomor booking harus angka."
+    idx = int(raw)
+    if not 1 <= idx <= len(bookings):
+        return f"Nomor harus antara 1 dan {len(bookings)}."
+
+    booking = bookings[idx - 1]
+    if booking.user_id != db.CURRENT_USER_ID:
+        return "Anda hanya bisa membatalkan booking milik sendiri."
+    if input(f"Batalkan '{booking.title}'? [y/N]: ").strip().lower() not in ("y", "yes"):
+        return "Pembatalan dibatalkan."
+    if db.cancel_booking(booking.id, db.CURRENT_USER_ID):
+        return f"Booking '{booking.title}' dibatalkan."
+    return "Gagal membatalkan booking."
 
 
 def main() -> int:
@@ -127,6 +224,13 @@ def main() -> int:
                 auto_refresh=AUTO_REFRESH,
             )
             cmd = read_command()
+            if cmd in ("B", "C"):
+                if cmd == "B":
+                    status_message = _booking_form(console, rooms, selected_index)
+                else:
+                    status_message = _cancel_form(console, rooms, selected_index)
+                status_expires_at = time.monotonic() + 6.0
+                continue
             selected_index, status_message, should_quit = _handle_command(
                 cmd, rooms, selected_index
             )
@@ -167,6 +271,16 @@ def main() -> int:
 
             cmd = read_command(timeout=REFRESH_INTERVAL_SECONDS)
             if not cmd:
+                continue
+
+            if cmd in ("B", "C"):
+                live.stop()
+                if cmd == "B":
+                    status_message = _booking_form(console, rooms, selected_index)
+                else:
+                    status_message = _cancel_form(console, rooms, selected_index)
+                status_expires_at = time.monotonic() + 6.0
+                live.start(refresh=True)
                 continue
 
             selected_index, new_message, should_quit = _handle_command(
