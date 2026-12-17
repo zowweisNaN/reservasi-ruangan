@@ -159,27 +159,27 @@ def build_schedule_panel(
 
 
 PRIMAKARA_LOGO_ASCII = """\
-                    @@@@@@
-                   @@@@@@@@@
-                 @@@@@@@@@@@
-                @@@@@@  @@@@@
-              @@@@@
-############ @@@@@@@ #################
- #########  @@@@@@  ###################
-           @@@@@               #######
-         @@@@@@        @@@@@ ########
-        @@@@@          @@@@@ #####
-       @@@@@        ## @@@@@  #
-     @@@@@@     ###### @@@@@
-    @@@@@   ########## @@@@@
-   @@@@@  #########    @@@@@
-  @@@@@ #######        @@@@@
-   @@@@ #####           @@@@
-      ##                 @@@
+                                        @@@@@@
+                                       @@@@@@@@@
+                                     @@@@@@@@@@@
+                                    @@@@@@  @@@@@
+                                  @@@@@
+                    ############ @@@@@@@ #################
+                     #########  @@@@@@  ###################
+                               @@@@@               #######
+                             @@@@@@        @@@@@ ########
+                            @@@@@          @@@@@ #####
+                           @@@@@        ## @@@@@  #
+                         @@@@@@     ###### @@@@@
+                        @@@@@   ########## @@@@@
+                       @@@@@  #########    @@@@@
+                      @@@@@ #######        @@@@@
+                       @@@@ #####           @@@@
+                          ##                 @@@
 """
 
 HEADER_LOGO_LINES = len(PRIMAKARA_LOGO_ASCII.splitlines())
-HEADER_HEIGHT = HEADER_LOGO_LINES
+HEADER_HEIGHT = HEADER_LOGO_LINES + 2
 COMPACT_HEADER_SIZE = 3
 
 
@@ -200,66 +200,16 @@ def _colored_logo(text: str) -> Text:
     return logo
 
 
-def _logo_art() -> str:
-    """Buang spasi kiri/kanan tiap baris logo; isi gambar tidak diubah."""
-    return "\n".join(line.lstrip().rstrip() for line in PRIMAKARA_LOGO_ASCII.splitlines())
-
-
-BLOCK_FONT = {
-    "A": (".###.", "#...#", "#####"),
-    "B": ("####.", "#...#", "####."),
-    "C": (".###.", "#....", ".###."),
-    "D": ("####.", "#...#", "####."),
-    "E": ("#####", "#....", "#####"),
-    "F": ("#####", "#....", "####."),
-    "G": (".###.", "#..##", ".###."),
-    "H": ("#...#", "#####", "#...#"),
-    "I": ("#####", "..#..", "#####"),
-    "J": ("..###", "...##", ".###."),
-    "K": ("#...#", "##..#", "#.#.#"),
-    "L": ("#....", "#....", "#####"),
-    "M": ("#...#", "##.##", "#...#"),
-    "N": ("#...#", "##..#", "#..##"),
-    "O": (".###.", "#...#", ".###."),
-    "P": ("####.", "#...#", "####."),
-    "Q": (".###.", "#...#", ".##.#"),
-    "R": ("####.", "#...#", "#.#.#"),
-    "S": (".####", "#....", "####."),
-    "T": ("#####", "..#..", "..#.."),
-    "U": ("#...#", "#...#", ".###."),
-    "V": ("#...#", "#...#", ".#.#."),
-    "W": ("#...#", "#.#.#", "#...#"),
-    "X": ("#...#", ".#.#.", "..#.."),
-    "Y": ("#...#", ".#.#.", "..#.."),
-    "Z": ("#####", "...#", ".###."),
-    " ": ("     ", "     ", "     "),
-}
-
-
-def _block_lines(text: str) -> List[str]:
-    """Render teks sebagai huruf blok 5×3."""
-    glyphs = [BLOCK_FONT.get(ch, BLOCK_FONT[" "]) for ch in text.upper()]
-    lines = []
-    for row in range(3):
-        line = ""
-        for idx, glyph in enumerate(glyphs):
-            line += glyph[row].replace("#", "█")
-            if idx < len(glyphs) - 1:
-                line += " "
-        lines.append(line)
-    return lines
-
-
 def _use_full_header() -> bool:
     console = Console()
-    return console.width >= 99 and console.height >= HEADER_HEIGHT + 12
+    return console.width >= 120 and console.height >= HEADER_HEIGHT + 8
 
 
 def build_header(
     user_label: str,
     auto_refresh: bool = True,
     full_logo: bool | None = None,
-) -> Panel | Table:
+) -> Panel:
     now_str = datetime.now().strftime("%H:%M:%S")
     if full_logo is None:
         full_logo = _use_full_header()
@@ -273,47 +223,35 @@ def build_header(
             title.append(" [AUTO]", style="bold green")
         return Panel(title, border_style="cyan", padding=(0, 1))
 
-    logo = _colored_logo(_logo_art())
-    separator = Text(
-        "\n".join("│" for _ in range(HEADER_LOGO_LINES)),
-        style="cyan",
-    )
+    logo = _colored_logo(PRIMAKARA_LOGO_ASCII)
+    last_line = f"{user_label} | {now_str}"
+    if auto_refresh:
+        last_line += " [AUTO]"
+    title_lines = [
+        ("APLIKASI PEMINJAMAN RUANGAN", "bold cyan"),
+        ("PRIMAKARA UNIVERSITY", "bold white"),
+        (last_line, "dim"),
+    ]
 
-    title_rows: List[tuple[str, str]] = []
-    for word in ("APLIKASI", "PEMINJAMAN", "RUANGAN"):
-        for line in _block_lines(word):
-            title_rows.append((line, "bold cyan"))
-    title_rows.append(("", ""))
-    for word in ("PRIMAKARA", "UNIVERSITY"):
-        for line in _block_lines(word):
-            title_rows.append((line, "bold white"))
-    meta_line = f"{user_label} | {now_str}" + (" [AUTO]" if auto_refresh else "")
-    title_rows.append((meta_line, "dim"))
+    pad_top = max(0, (HEADER_LOGO_LINES - len(title_lines)) // 2)
+    pad_bottom = max(0, HEADER_LOGO_LINES - len(title_lines) - pad_top)
 
-    pad_top = max(0, (HEADER_LOGO_LINES - len(title_rows)) // 2)
-    pad_bottom = max(0, HEADER_LOGO_LINES - len(title_rows) - pad_top)
-
-    title_block = Text(no_wrap=True, overflow="ellipsis")
+    title_block = Text()
     for _ in range(pad_top):
         title_block.append("\n")
-    for idx, (text, style) in enumerate(title_rows):
+    for idx, (text, style) in enumerate(title_lines):
         if idx:
             title_block.append("\n")
-        if text:
-            title_block.append(text, style=style)
+        title_block.append(text, style=style)
     for _ in range(pad_bottom):
         title_block.append("\n")
 
-    console = Console()
-    separator_width = 2 if console.width < 104 else 3
-
     table = Table(show_header=False, box=None, expand=True, padding=0, pad_edge=False)
     table.add_column("logo", no_wrap=True)
-    table.add_column("separator", width=separator_width, justify="center")
-    table.add_column("title", ratio=1, justify="center")
-    table.add_row(logo, separator, title_block)
+    table.add_column("title", ratio=1, justify="left")
+    table.add_row(logo, title_block)
 
-    return table
+    return Panel(table, border_style="cyan", padding=(0, 1))
 
 
 def build_footer(status_message: str = "") -> Panel:
