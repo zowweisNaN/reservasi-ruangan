@@ -2,7 +2,7 @@
 
   BAGIAN 1 - ZYUUN: tabel daftar ruangan dan status
   BAGIAN 2 - ZOWWE: seleksi ruangan dan jadwal ruangan terpilih
-  BAGIAN 3 - SHARED: header, footer, layout, render, placeholder
+  BAGIAN 3 - SHARED: header, footer, layout, render
 
 Aturan: masing-masing hanya edit bagiannya; jangan menulis ulang bagian orang lain.
 """
@@ -268,12 +268,44 @@ def build_header(
     return Panel(table, border_style="cyan", padding=(0, 1))
 
 
+def build_booking_form_panel(room: RoomStatusInfo) -> Panel:
+    """Membuat panel header form pembuatan booking."""
+    content = Text()
+    content.append(f"Ruangan : {room.name} ({room.code})\n", style="bold white")
+    content.append(f"Lokasi  : {room.building} | Kapasitas: {room.capacity}\n", style="dim")
+    content.append(f"Status  : {room.status_label}\n\n")
+    content.append("Isi formulir:\n", style="bold cyan")
+    content.append("  - Nama kegiatan\n", style="white")
+    content.append("  - Tanggal (YYYY-MM-DD atau DD/MM/YYYY; kosong = hari ini)\n", style="white")
+    content.append("  - Jam mulai dan jam selesai (HH.MM)\n", style="white")
+    return Panel(content, title="[B] Booking Ruangan", border_style="cyan")
+
+
+def build_cancel_form_panel(
+    room: RoomStatusInfo,
+    bookings: List[BookingInfo],
+) -> Panel:
+    """Membuat panel form pemilihan booking untuk dibatalkan."""
+    content = Text()
+    content.append(f"Ruangan: {room.name} ({room.code})\n\n", style="bold white")
+    content.append("Booking aktif/mendatang:\n", style="bold cyan")
+    for idx, booking in enumerate(bookings, start=1):
+        content.append(f"{idx}. {booking.title}\n", style="white")
+        content.append(
+            f"   {format_date(booking.start_datetime)} "
+            f"{format_time_range(booking.start_datetime, booking.end_datetime)}"
+            f" — {booking.user_name} ({booking.status.capitalize()})\n",
+            style="dim",
+        )
+    return Panel(content, title="[C] Batalkan Booking", border_style="cyan")
+
+
 def build_footer(status_message: str = "") -> Panel:
     controls = (
         "[W/S atau Panah] Pilih Ruangan   "
         "[R] Refresh   "
-        "[B] Booking (TODO)   "
-        "[C] Batalkan (TODO)   "
+        "[B] Booking   "
+        "[C] Batalkan   "
         "[Q] Keluar"
     )
     content = Text()
@@ -301,7 +333,7 @@ def build_dashboard_layout(
     layout.split_column(
         Layout(name="header", size=header_size),
         Layout(name="main", ratio=1),
-        Layout(name="footer", size=4 if status_message else 3),
+        Layout(name="footer", size=5 if status_message else 3),
     )
     layout["main"].split_row(
         Layout(name="left", ratio=2),
@@ -343,13 +375,3 @@ def render_dashboard(
     )
     console.clear()
     console.print(layout)
-
-
-def show_booking_form_placeholder() -> str:
-    """Placeholder untuk Tahap 4: form pembuatan booking & validasi bentrok."""
-    return "Fitur [B] Booking Ruangan belum diimplementasikan (Tahap 4 — tugas commit berikutnya)."
-
-
-def show_cancel_booking_placeholder() -> str:
-    """Placeholder untuk Tahap 4: pembatalan/pengubahan jadwal booking."""
-    return "Fitur [C] Batalkan Booking Not existed yet."
