@@ -283,6 +283,16 @@ class BookingDraft:
         return bool(self.title and self.date and self.start and self.end)
 
 
+FIX_OPTIONS = (
+    ("title", "1. Nama kegiatan"),
+    ("date", "2. Tanggal"),
+    ("start", "3. Jam mulai"),
+    ("end", "4. Jam selesai"),
+    (None, "0. Batal / kembali ke halaman utama"),
+)
+FIX_OPTION_KEYS = tuple(key for key, _ in FIX_OPTIONS)
+
+
 def build_booking_form_panel(
     room: RoomStatusInfo,
     draft: BookingDraft,
@@ -333,22 +343,37 @@ def build_booking_screen(
 
 def build_booking_fix_panel(
     draft: BookingDraft,
+    selected: int = 0,
     error: str = "",
-    notice: str = "",
 ) -> Panel:
-    """Membuat panel pilihan bagian data yang perlu diperbaiki."""
-    content = Text()
+    """Membuat panel pilihan data yang bisa di-navigasi seperti tabel."""
+    body = []
     if error:
-        content.append(f"{error}\n\n", style="red")
-    if notice:
-        content.append(f"{notice}\n\n", style="yellow")
-    content.append("Pilih bagian data yang ingin diperbaiki:\n\n", style="bold cyan")
-    content.append(f"  1. Nama kegiatan : {draft.title or '-'}\n", style="white")
-    content.append(f"  2. Tanggal       : {draft.date or '-'}\n", style="white")
-    content.append(f"  3. Jam mulai     : {draft.start or '-'}\n", style="white")
-    content.append(f"  4. Jam selesai   : {draft.end or '-'}\n", style="white")
-    content.append("\n  0. Batal / kembali ke halaman utama\n", style="yellow")
-    return Panel(content, title="Perbaiki Data", border_style="yellow")
+        body.append(Text(f"{error}\n", style="red"))
+    body.append(Text("Pilih bagian data yang ingin diperbaiki:\n", style="bold cyan"))
+    body.append(Text(""))
+
+    table = Table(show_header=False, box=None, expand=True, padding=(0, 1))
+    table.add_column("Marker", width=3, no_wrap=True)
+    table.add_column("Pilihan", no_wrap=True)
+    table.add_column("Value")
+
+    for idx, (key, label) in enumerate(FIX_OPTIONS):
+        is_selected = idx == selected
+        marker = Text(">" if is_selected else " ", style="bold cyan")
+        value_text = "" if key is None else (getattr(draft, key) or "-")
+        label_style = "bold white on grey19" if is_selected else "bold white"
+        value_style = "white on grey19" if is_selected else "white"
+        table.add_row(
+            marker,
+            Text(label, style=label_style),
+            Text(value_text, style=value_style),
+        )
+
+    body.append(table)
+    body.append(Text(""))
+    body.append(Text("W/S atau Panah: pilih   Enter: konfirmasi   (0/Q: batal)\n", style="dim"))
+    return Panel(Group(*body), title="Perbaiki Data", border_style="yellow")
 
 
 def build_cancel_form_panel(

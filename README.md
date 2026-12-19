@@ -18,7 +18,7 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
   - Input satu baris dengan nilai default: tanggal `DD-MM-YYYY`, jam `HH:MM` (enter memakai default).
   - Separator tidak wajib: `20122026` / `201226` otomatis jadi `20-12-2026`, `1000` otomatis jadi `10:00`.
   - Data masuk ditampilkan langsung di kontener booking; setelah semua field terisi, muncul konfirmasi `y` (simpan), `n` (edit), `0` (batal).
-  - Jika `n`, pilih bagian yang ingin diperbaiki (1-4) atau `0` untuk kembali ke halaman utama.
+  - Jika `n`, pilih bagian yang ingin diperbaiki dengan `W/S`/panah lalu Enter (angka `1`-`4` juga bisa); `0`/`Q` batal dan kembali ke halaman utama.
   - Validasi wajib, jam selesai > jam mulai, waktu mulai di masa depan, ruangan aktif, dan bentrok jadwal (`start < end_existing AND end > start_existing`).
   - Booking baru langsung muncul di panel jadwal dan memengaruhi status ruangan.
 - **Batalkan Booking (`[C]`)**:

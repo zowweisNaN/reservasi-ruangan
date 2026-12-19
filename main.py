@@ -14,6 +14,7 @@ from db import get_rooms_with_status, get_upcoming_bookings
 from models import BookingInfo, RoomStatusInfo, format_date, format_time_range
 from ui_screens import (
     BookingDraft,
+    FIX_OPTION_KEYS,
     build_dashboard_layout,
     render_dashboard,
     build_booking_screen,
@@ -207,23 +208,46 @@ def _parse_booking_datetimes(draft: BookingDraft) -> Tuple[datetime, datetime]:
     return start_dt, end_dt
 
 
+def _read_fix_key() -> str:
+    """Baca satu tombol untuk navigasi pilihan data."""
+    while True:
+        cmd = read_command(timeout=0.2)
+        if cmd:
+            return cmd
+
+
 def _ask_fix_field(
     console: Console,
     draft: BookingDraft,
     error: str = "",
 ) -> Optional[str]:
-    """Menanyakan bagian data yang ingin diperbaiki; None berarti batal."""
-    notice = ""
+    """Memilih bagian data seperti tabel; None berarti batal."""
+    if not sys.stdin.isatty():
+        while True:
+            clear_screen(console)
+            console.print(build_booking_fix_panel(draft, 0, error))
+            raw = input("  Pilih bagian (1-4, 0 = batal): ").strip()
+            if raw in ("0", ""):
+                return None
+            if raw.isdigit() and 1 <= int(raw) <= 4:
+                return FIX_OPTION_KEYS[int(raw) - 1]
+            print("  Pilihan tidak valid.")
+
+    selected = 0
     while True:
         clear_screen(console)
-        console.print(build_booking_fix_panel(draft, error, notice))
-        raw = input("  Pilih bagian (1-4, 0 = batal): ").strip()
-        if raw in ("0", ""):
+        console.print(build_booking_fix_panel(draft, selected, error))
+        cmd = _read_fix_key()
+        if cmd in ("UP", "W", "\x1b[D"):
+            selected = (selected - 1) % len(FIX_OPTION_KEYS)
+        elif cmd in ("DOWN", "S", "\x1b[C"):
+            selected = (selected + 1) % len(FIX_OPTION_KEYS)
+        elif cmd in ("\r", "\n", "ENTER"):
+            return FIX_OPTION_KEYS[selected]
+        elif cmd in ("0", "Q", "\x03", "\x1b"):
             return None
-        if not raw.isdigit() or not 1 <= int(raw) <= 4:
-            notice = "Pilihan tidak valid."
-            continue
-        return BOOKING_FIELDS[int(raw) - 1][0]
+        elif cmd in ("1", "2", "3", "4"):
+            return FIX_OPTION_KEYS[int(cmd) - 1]
 
 
 def _default_slot(room_id: int) -> Tuple[datetime, datetime]:
@@ -290,6 +314,8 @@ def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index:
             action = _ask_fix_field(console, draft, str(exc))
             if action is None:
                 return "Booking dibatalkan."
+            clear_screen(console)
+            console.print(build_booking_screen(room, upcoming, draft))
             if not prompt_field(action):
                 return "Booking dibatalkan."
             continue
@@ -313,6 +339,8 @@ def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index:
             action = _ask_fix_field(console, draft)
             if action is None:
                 return "Booking dibatalkan."
+            clear_screen(console)
+            console.print(build_booking_screen(room, upcoming, draft))
             if not prompt_field(action):
                 return "Booking dibatalkan."
             continue
