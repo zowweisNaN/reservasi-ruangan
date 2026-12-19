@@ -19,6 +19,7 @@ from ui_screens import (
     build_booking_screen,
     build_booking_fix_panel,
     build_cancel_form_panel,
+    clear_screen,
 )
 
 AUTO_REFRESH = True
@@ -110,23 +111,64 @@ def _handle_command(
 
 
 def _parse_date(raw: str) -> date:
-    """Menerima DD-MM-YYYY, DD/MM/YYYY, atau YYYY-MM-DD."""
-    for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d"):
+    """Menerima DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DDMMYYYY, atau DDMMYY."""
+    text = raw.strip()
+    if not text:
+        raise ValueError(
+            "Format tanggal: DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DDMMYYYY, atau DDMMYY."
+        )
+    if text.isdigit() and len(text) == 8:
+        text = f"{text[:2]}-{text[2:4]}-{text[4:]}"
+    elif text.isdigit() and len(text) == 6:
+        text = f"{text[:2]}-{text[2:4]}-20{text[4:]}"
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
         try:
-            return datetime.strptime(raw.strip(), fmt).date()
+            return datetime.strptime(text, fmt).date()
         except ValueError:
             continue
-    raise ValueError("Format tanggal harus DD-MM-YYYY, DD/MM/YYYY, atau YYYY-MM-DD.")
+    raise ValueError(
+        "Format tanggal: DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DDMMYYYY, atau DDMMYY."
+    )
 
 
 def _parse_time(raw: str) -> dt_time:
-    """Menerima HH:MM atau HH.MM."""
-    for fmt in ("%H.%M", "%H:%M"):
+    """Menerima HH:MM, HH.MM, HHMM 4 digit, atau HH 2 digit."""
+    text = raw.strip()
+    if not text:
+        raise ValueError("Format jam harus HH:MM, HH.MM, HHMM, atau HH.")
+    if text.isdigit():
+        if len(text) == 4:
+            text = f"{text[:2]}:{text[2:]}"
+        elif len(text) == 2:
+            text = f"{text}:00"
+    for fmt in ("%H:%M", "%H.%M"):
         try:
-            return datetime.strptime(raw.strip(), fmt).time()
+            return datetime.strptime(text, fmt).time()
         except ValueError:
             continue
-    raise ValueError("Format jam harus HH:MM atau HH.MM.")
+    raise ValueError("Format jam harus HH:MM, HH.MM, HHMM, atau HH.")
+
+
+def _normalize_date(raw: str, default: str) -> str:
+    """Kembalikan tanggal dengan format DD-MM-YYYY, atau raw jika tidak valid."""
+    raw = raw.strip()
+    if not raw:
+        return default
+    try:
+        return _parse_date(raw).strftime("%d-%m-%Y")
+    except ValueError:
+        return raw
+
+
+def _normalize_time(raw: str, default: str) -> str:
+    """Kembalikan jam dengan format HH:MM, atau raw jika tidak valid."""
+    raw = raw.strip()
+    if not raw:
+        return default
+    try:
+        return _parse_time(raw).strftime("%H:%M")
+    except ValueError:
+        return raw
 
 
 def _prompt_line(label: str, default: str = "") -> str:
@@ -165,15 +207,21 @@ def _parse_booking_datetimes(draft: BookingDraft) -> Tuple[datetime, datetime]:
     return start_dt, end_dt
 
 
-def _ask_fix_field(console: Console, draft: BookingDraft) -> Optional[str]:
+def _ask_fix_field(
+    console: Console,
+    draft: BookingDraft,
+    error: str = "",
+) -> Optional[str]:
     """Menanyakan bagian data yang ingin diperbaiki; None berarti batal."""
+    notice = ""
     while True:
-        console.print(build_booking_fix_panel(draft))
+        clear_screen(console)
+        console.print(build_booking_fix_panel(draft, error, notice))
         raw = input("  Pilih bagian (1-4, 0 = batal): ").strip()
         if raw in ("0", ""):
             return None
         if not raw.isdigit() or not 1 <= int(raw) <= 4:
-            console.print("  [red]Pilihan tidak valid.[/]")
+            notice = "Pilihan tidak valid."
             continue
         return BOOKING_FIELDS[int(raw) - 1][0]
 
@@ -209,18 +257,23 @@ def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index:
     def default_for(key: str) -> str:
         return {
             "date": default_start.date().strftime("%d-%m-%Y"),
-            "start": default_start.strftime("%H.%M"),
-            "end": default_end.strftime("%H.%M"),
+            "start": default_start.strftime("%H:%M"),
+            "end": default_end.strftime("%H:%M"),
         }.get(key, "")
 
     def prompt_field(key: str) -> bool:
         label = dict(BOOKING_FIELDS)[key]
-        raw = _prompt_line(label, getattr(draft, key) or default_for(key))
+        default = getattr(draft, key) or default_for(key)
+        raw = _prompt_line(label, default)
+        if key == "date":
+            raw = _normalize_date(raw, default)
+        elif key in ("start", "end"):
+            raw = _normalize_time(raw, default)
         setattr(draft, key, raw)
         return not (key == "title" and not raw)
 
     while True:
-        console.clear()
+        clear_screen(console)
         console.print(build_booking_screen(room, upcoming, draft))
 
         if not draft.is_complete():
@@ -234,8 +287,7 @@ def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index:
             if db.check_booking_conflict(room.id, start_dt, end_dt):
                 raise ValueError("Jadwal bentrok dengan booking lain pada ruangan ini.")
         except ValueError as exc:
-            console.print(build_booking_screen(room, upcoming, draft, str(exc)))
-            action = _ask_fix_field(console, draft)
+            action = _ask_fix_field(console, draft, str(exc))
             if action is None:
                 return "Booking dibatalkan."
             if not prompt_field(action):
@@ -279,7 +331,7 @@ def _cancel_form(console: Console, rooms: List[RoomStatusInfo], selected_index: 
     if not bookings:
         return "Tidak ada booking aktif atau mendatang untuk ruangan ini."
 
-    console.clear()
+    clear_screen(console)
     console.print(build_cancel_form_panel(room, bookings))
     raw = input("Nomor booking yang ingin dibatalkan (kosong = batal): ").strip()
     if not raw:
@@ -369,11 +421,13 @@ def main() -> int:
 
             if cmd in ("B", "C"):
                 live.stop()
+                clear_screen(console)
                 if cmd == "B":
                     status_message = _booking_form(console, rooms, selected_index)
                 else:
                     status_message = _cancel_form(console, rooms, selected_index)
                 status_expires_at = time.monotonic() + 6.0
+                clear_screen(console)
                 live.start(refresh=True)
                 continue
 

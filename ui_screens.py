@@ -9,6 +9,7 @@ Aturan: masing-masing hanya edit bagiannya; jangan menulis ulang bagian orang la
 
 from dataclasses import dataclass
 from datetime import datetime
+import sys
 from typing import List, Optional
 
 from rich.console import Console, Group
@@ -330,9 +331,17 @@ def build_booking_screen(
     return Group(schedule_panel, build_booking_form_panel(room, draft, error))
 
 
-def build_booking_fix_panel(draft: BookingDraft) -> Panel:
+def build_booking_fix_panel(
+    draft: BookingDraft,
+    error: str = "",
+    notice: str = "",
+) -> Panel:
     """Membuat panel pilihan bagian data yang perlu diperbaiki."""
     content = Text()
+    if error:
+        content.append(f"{error}\n\n", style="red")
+    if notice:
+        content.append(f"{notice}\n\n", style="yellow")
     content.append("Pilih bagian data yang ingin diperbaiki:\n\n", style="bold cyan")
     content.append(f"  1. Nama kegiatan : {draft.title or '-'}\n", style="white")
     content.append(f"  2. Tanggal       : {draft.date or '-'}\n", style="white")
@@ -416,6 +425,14 @@ def build_dashboard_layout(
     return layout
 
 
+def clear_screen(console: Console) -> None:
+    """Bersihkan layar terminal, termasuk scrollback bila terminal mendukung."""
+    console.clear()
+    if sys.stdout.isatty():
+        sys.stdout.write("\x1b[2J\x1b[H\x1b[3J")
+        sys.stdout.flush()
+
+
 def render_dashboard(
     console: Console,
     rooms: List[RoomStatusInfo],
@@ -434,5 +451,5 @@ def render_dashboard(
         status_message=status_message,
         auto_refresh=auto_refresh,
     )
-    console.clear()
+    clear_screen(console)
     console.print(layout)
