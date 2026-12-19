@@ -3,7 +3,7 @@
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime, time as dt_time, timedelta
 from typing import List, Optional, Tuple
 
 from rich.console import Console
@@ -13,9 +13,11 @@ import db
 from db import get_rooms_with_status, get_upcoming_bookings
 from models import BookingInfo, RoomStatusInfo, format_date, format_time_range
 from ui_screens import (
+    BookingDraft,
     build_dashboard_layout,
     render_dashboard,
-    build_booking_form_panel,
+    build_booking_screen,
+    build_booking_fix_panel,
     build_cancel_form_panel,
 )
 
@@ -107,27 +109,31 @@ def _handle_command(
     return selected_index, "", False
 
 
-def _parse_datetime_input(date_raw: str, time_raw: str) -> datetime:
-    """Memparsing tanggal dan jam dari input form booking."""
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+def _parse_date(raw: str) -> date:
+    """Menerima DD-MM-YYYY, DD/MM/YYYY, atau YYYY-MM-DD."""
+    for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d"):
         try:
-            day = datetime.strptime(date_raw.strip(), fmt).date()
-            break
+            return datetime.strptime(raw.strip(), fmt).date()
         except ValueError:
             continue
-    else:
-        raise ValueError("Format tanggal harus YYYY-MM-DD atau DD/MM/YYYY.")
+    raise ValueError("Format tanggal harus DD-MM-YYYY, DD/MM/YYYY, atau YYYY-MM-DD.")
 
-    clock_raw = time_raw.strip().replace(".", ":")
-    for fmt in ("%H:%M", "%H%M"):
+
+def _parse_time(raw: str) -> dt_time:
+    """Menerima HH:MM atau HH.MM."""
+    for fmt in ("%H.%M", "%H:%M"):
         try:
-            clock = datetime.strptime(clock_raw, fmt).time()
-            break
+            return datetime.strptime(raw.strip(), fmt).time()
         except ValueError:
             continue
-    else:
-        raise ValueError("Format jam harus HH.MM atau HH:MM.")
-    return datetime.combine(day, clock)
+    raise ValueError("Format jam harus HH:MM atau HH.MM.")
+
+
+def _prompt_line(label: str, default: str = "") -> str:
+    """Membaca satu baris input dengan label rata dan nilai default."""
+    hint = f" [{default}]" if default else ""
+    raw = input(f"  {label:<16}{hint}: ").strip()
+    return raw or default
 
 
 def _selected_room(
@@ -139,40 +145,128 @@ def _selected_room(
     return None
 
 
+BOOKING_FIELDS = (
+    ("title", "Nama kegiatan"),
+    ("date", "Tanggal"),
+    ("start", "Jam mulai"),
+    ("end", "Jam selesai"),
+)
+
+
+def _parse_booking_datetimes(draft: BookingDraft) -> Tuple[datetime, datetime]:
+    """Mengubah draft menjadi datetime valid, atau menjalankan ValueError."""
+    booking_date = _parse_date(draft.date)
+    start_dt = datetime.combine(booking_date, _parse_time(draft.start))
+    end_dt = datetime.combine(booking_date, _parse_time(draft.end))
+    if end_dt <= start_dt:
+        raise ValueError("Jam selesai harus setelah jam mulai.")
+    if start_dt <= datetime.now():
+        raise ValueError("Waktu mulai harus di masa depan.")
+    return start_dt, end_dt
+
+
+def _ask_fix_field(console: Console, draft: BookingDraft) -> Optional[str]:
+    """Menanyakan bagian data yang ingin diperbaiki; None berarti batal."""
+    while True:
+        console.print(build_booking_fix_panel(draft))
+        raw = input("  Pilih bagian (1-4, 0 = batal): ").strip()
+        if raw in ("0", ""):
+            return None
+        if not raw.isdigit() or not 1 <= int(raw) <= 4:
+            console.print("  [red]Pilihan tidak valid.[/]")
+            continue
+        return BOOKING_FIELDS[int(raw) - 1][0]
+
+
+def _default_slot(room_id: int) -> Tuple[datetime, datetime]:
+    """Cari slot dua jam pertama yang tidak bentrok, mulai dari jam depan."""
+    start = datetime.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    for _ in range(48):
+        end = start + timedelta(hours=2)
+        if end.date() != start.date():
+            end = start.replace(hour=23, minute=59)
+        if end > start and not db.check_booking_conflict(room_id, start, end):
+            return start, end
+        start += timedelta(hours=1)
+    start = (datetime.now() + timedelta(days=1)).replace(
+        hour=9, minute=0, second=0, microsecond=0
+    )
+    return start, start + timedelta(hours=2)
+
+
 def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index: int) -> str:
-    """Form pembuatan booking; mengembalikan pesan status untuk dashboard."""
+    """Form pembuatan booking dengan pratinjau live; kembalikan pesan status."""
     room = _selected_room(rooms, selected_index)
     if room is None:
         return "Pilih ruangan terlebih dahulu."
     if not room.is_active:
         return f"Ruangan {room.name} sedang maintenance dan tidak bisa dipinjam."
 
+    upcoming = db.get_upcoming_bookings(room.id)
+    draft = BookingDraft()
+    default_start, default_end = _default_slot(room.id)
+
+    def default_for(key: str) -> str:
+        return {
+            "date": default_start.date().strftime("%d-%m-%Y"),
+            "start": default_start.strftime("%H.%M"),
+            "end": default_end.strftime("%H.%M"),
+        }.get(key, "")
+
+    def prompt_field(key: str) -> bool:
+        label = dict(BOOKING_FIELDS)[key]
+        raw = _prompt_line(label, getattr(draft, key) or default_for(key))
+        setattr(draft, key, raw)
+        return not (key == "title" and not raw)
+
     while True:
         console.clear()
-        console.print(build_booking_form_panel(room))
-        title = input("Nama kegiatan (kosong = batal): ").strip()
-        if not title:
-            return "Booking dibatalkan."
+        console.print(build_booking_screen(room, upcoming, draft))
 
-        default_date = datetime.now().strftime("%Y-%m-%d")
-        date_raw = input(f"Tanggal YYYY-MM-DD [default {default_date}]: ").strip() or default_date
-        start_raw = input("Jam mulai HH.MM: ").strip()
-        end_raw = input("Jam selesai HH.MM: ").strip()
+        if not draft.is_complete():
+            missing = next(key for key, _ in BOOKING_FIELDS if not getattr(draft, key))
+            if not prompt_field(missing):
+                return "Booking dibatalkan."
+            continue
 
         try:
-            start_dt = _parse_datetime_input(date_raw, start_raw)
-            end_dt = _parse_datetime_input(date_raw, end_raw)
-            booking_id = db.create_booking(
-                room.id, db.CURRENT_USER_ID, title, start_dt, end_dt
-            )
-            return (
-                f"Booking berhasil #{booking_id}: {title} "
-                f"({format_date(start_dt)} {format_time_range(start_dt, end_dt)})"
-            )
+            start_dt, end_dt = _parse_booking_datetimes(draft)
+            if db.check_booking_conflict(room.id, start_dt, end_dt):
+                raise ValueError("Jadwal bentrok dengan booking lain pada ruangan ini.")
         except ValueError as exc:
-            console.print(f"[red]Gagal:[/] {exc}")
-            if input("Coba lagi? [Y/n]: ").strip().lower() in ("n", "tidak", "no"):
+            console.print(build_booking_screen(room, upcoming, draft, str(exc)))
+            action = _ask_fix_field(console, draft)
+            if action is None:
                 return "Booking dibatalkan."
+            if not prompt_field(action):
+                return "Booking dibatalkan."
+            continue
+
+        choice = input("  Konfirmasi (y/n/0): ").strip().lower()
+        if choice in ("y", "yes"):
+            try:
+                booking_id = db.create_booking(
+                    room.id, db.CURRENT_USER_ID, draft.title, start_dt, end_dt
+                )
+                return (
+                    f"Booking berhasil #{booking_id}: {draft.title} "
+                    f"({format_date(start_dt)} {format_time_range(start_dt, end_dt)})"
+                )
+            except ValueError as exc:
+                console.print(f"  [red]Gagal:[/] {exc}")
+                console.print("  Tekan enter untuk kembali ke form...")
+                input()
+                return "Booking dibatalkan."
+        if choice in ("n", "tidak", "no"):
+            action = _ask_fix_field(console, draft)
+            if action is None:
+                return "Booking dibatalkan."
+            if not prompt_field(action):
+                return "Booking dibatalkan."
+            continue
+        if choice in ("0", ""):
+            return "Booking dibatalkan."
+        console.print("  [yellow]Input tidak valid. Ketik y, n, atau 0.[/]")
 
 
 def _cancel_form(console: Console, rooms: List[RoomStatusInfo], selected_index: int) -> str:

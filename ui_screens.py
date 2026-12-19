@@ -7,6 +7,7 @@
 Aturan: masing-masing hanya edit bagiannya; jangan menulis ulang bagian orang lain.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Optional
 
@@ -268,17 +269,77 @@ def build_header(
     return Panel(table, border_style="cyan", padding=(0, 1))
 
 
-def build_booking_form_panel(room: RoomStatusInfo) -> Panel:
-    """Membuat panel header form pembuatan booking."""
+@dataclass
+class BookingDraft:
+    """Data booking yang sedang diisi dan ditampilkan langsung di form."""
+
+    title: str = ""
+    date: str = ""
+    start: str = ""
+    end: str = ""
+
+    def is_complete(self) -> bool:
+        return bool(self.title and self.date and self.start and self.end)
+
+
+def build_booking_form_panel(
+    room: RoomStatusInfo,
+    draft: BookingDraft,
+    error: str = "",
+) -> Panel:
+    """Membuat panel form booking dengan pratinjau data secara langsung."""
     content = Text()
     content.append(f"Ruangan : {room.name} ({room.code})\n", style="bold white")
     content.append(f"Lokasi  : {room.building} | Kapasitas: {room.capacity}\n", style="dim")
     content.append(f"Status  : {room.status_label}\n\n")
-    content.append("Isi formulir:\n", style="bold cyan")
-    content.append("  - Nama kegiatan\n", style="white")
-    content.append("  - Tanggal (YYYY-MM-DD atau DD/MM/YYYY; kosong = hari ini)\n", style="white")
-    content.append("  - Jam mulai dan jam selesai (HH.MM)\n", style="white")
+    content.append("Data Booking\n", style="bold cyan")
+    content.append(f"  Nama kegiatan : {draft.title or '-'}\n", style="white")
+    content.append(f"  Tanggal       : {draft.date or '-'}\n", style="white")
+    content.append(f"  Jam mulai     : {draft.start or '-'}\n", style="white")
+    content.append(f"  Jam selesai   : {draft.end or '-'}\n\n")
+
+    if error:
+        content.append(f"{error}\n", style="red")
+    if draft.is_complete():
+        content.append(
+            "Semua data diisi. Konfirmasi: y = simpan, n = edit, 0 = batal\n",
+            style="green",
+        )
+    else:
+        content.append("Lengkapi semua field untuk melanjutkan.\n", style="dim")
     return Panel(content, title="[B] Booking Ruangan", border_style="cyan")
+
+
+def build_booking_screen(
+    room: RoomStatusInfo,
+    upcoming_bookings: List[BookingInfo],
+    draft: BookingDraft,
+    error: str = "",
+) -> Group:
+    """Menyusun layar booking: tabel jadwal ruangan di atas form."""
+    header = Text()
+    header.append(f"Jadwal Ruangan: {room.name} ({room.code})", style="bold cyan")
+    header.append(f"  |  {room.building}  |  Kapasitas: {room.capacity}  |  Status: ", style="dim")
+    header.append(room.status_label, style=f"bold {room.color}")
+
+    schedule_panel = Panel(
+        Group(header, Text(""), build_schedule_table(upcoming_bookings)),
+        title="Jadwal Ruangan",
+        border_style="blue",
+    )
+    return Group(schedule_panel, build_booking_form_panel(room, draft, error))
+
+
+def build_booking_fix_panel(draft: BookingDraft) -> Panel:
+    """Membuat panel pilihan bagian data yang perlu diperbaiki."""
+    content = Text()
+    content.append("Pilih bagian data yang ingin diperbaiki:\n\n", style="bold cyan")
+    content.append(f"  1. Nama kegiatan : {draft.title or '-'}\n", style="white")
+    content.append(f"  2. Tanggal       : {draft.date or '-'}\n", style="white")
+    content.append(f"  3. Jam mulai     : {draft.start or '-'}\n", style="white")
+    content.append(f"  4. Jam selesai   : {draft.end or '-'}\n", style="white")
+    content.append("\n  0. Batal / kembali ke halaman utama\n", style="yellow")
+    return Panel(content, title="Perbaiki Data", border_style="yellow")
 
 
 def build_cancel_form_panel(
