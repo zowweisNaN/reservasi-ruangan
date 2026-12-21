@@ -48,7 +48,6 @@ INSERT IGNORE INTO rooms (code, name, building, capacity, is_active) VALUES
 -- Seed Data Pengguna
 INSERT IGNORE INTO users (nim_or_id, name, role) VALUES
 ('2301001', 'Nanda (Mahasiswa)', 'user'),
-('2301002', 'Panitia Kegiatan Kampus', 'user'),
 ('ADM-01', 'Admin Sarpras', 'admin');
 
 -- Seed Data Booking (menggunakan waktu relatif terhadap NOW() agar langsung terlihat statusnya)
@@ -58,7 +57,7 @@ SELECT r.id, u.id, 'Rapat Besar UKM',
        DATE_ADD(NOW(), INTERVAL 3 HOUR),
        'confirmed'
 FROM rooms r, users u
-WHERE r.code = 'AUD-01' AND u.nim_or_id = '2301002'
+WHERE r.code = 'AUD-01' AND u.nim_or_id = '2301001'
   AND NOT EXISTS (
       SELECT 1 FROM bookings b WHERE b.room_id = r.id AND b.title = 'Rapat Besar UKM'
   );
@@ -69,7 +68,7 @@ SELECT r.id, u.id, 'Seminar Nasional',
        DATE_ADD(DATE_ADD(NOW(), INTERVAL 1 DAY), INTERVAL 3 HOUR),
        'confirmed'
 FROM rooms r, users u
-WHERE r.code = 'AUD-01' AND u.nim_or_id = '2301002'
+WHERE r.code = 'AUD-01' AND u.nim_or_id = '2301001'
   AND NOT EXISTS (
       SELECT 1 FROM bookings b WHERE b.room_id = r.id AND b.title = 'Seminar Nasional'
   );

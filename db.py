@@ -25,6 +25,7 @@ _INITIALIZED = False
 
 CURRENT_USER_ID: Optional[int] = None
 CURRENT_USER_NAME: Optional[str] = None
+CURRENT_USER_ROLE: Optional[str] = None
 
 
 class DatabaseUnavailableError(RuntimeError):
@@ -135,6 +136,50 @@ def get_user_by_nim(nim_or_id: str) -> Optional[dict]:
             (nim_or_id.strip(),),
         )
     return rows[0] if rows else None
+
+
+def add_room(code: str, name: str, building: str, capacity: int) -> int:
+    """Menambahkan ruangan aktif (bisa dipinjam); kembalikan id ruangan baru."""
+    code = code.strip().upper()
+    name = name.strip()
+    building = building.strip()
+    if not code or not name or not building:
+        raise ValueError("Kode, nama, dan gedung ruangan wajib diisi.")
+    if len(code) > 20 or len(name) > 100 or len(building) > 100:
+        raise ValueError("Kode/nama/gedung terlalu panjang (maks. 20/100/100 karakter).")
+    try:
+        capacity = int(capacity)
+    except (TypeError, ValueError):
+        raise ValueError("Kapasitas harus angka.")
+    if capacity <= 0:
+        raise ValueError("Kapasitas harus lebih dari 0.")
+
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM rooms WHERE code = %s", (code,))
+        if cur.fetchone():
+            raise ValueError(f"Kode ruangan '{code}' sudah ada.")
+        cur.execute(
+            "INSERT INTO rooms (code, name, building, capacity, is_active) "
+            "VALUES (%s, %s, %s, %s, TRUE)",
+            (code, name, building, capacity),
+        )
+        room_id = cur.lastrowid
+        conn.commit()
+    return int(room_id)
+
+
+def set_room_active(room_id: int, is_active: bool) -> bool:
+    """Aktifkan (aman/dapat dipinjam) atau nonaktifkan (maintenance) ruangan."""
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE rooms SET is_active = %s WHERE id = %s",
+            (1 if is_active else 0, int(room_id)),
+        )
+        changed = cur.rowcount == 1
+        conn.commit()
+    return changed
 
 
 def _build_booking_info(row: dict) -> BookingInfo:

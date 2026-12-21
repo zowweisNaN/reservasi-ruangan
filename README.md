@@ -27,6 +27,9 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
 - **Login NIM**:
   - Saat aplikasi dibuka, dimasukkan NIM terdaftar (contoh `2301001`) untuk menentukan peminjam.
   - NIM tidak ditemukan akan diminta ulang; `Q` keluar dari login.
+- **Manajemen Ruangan (Admin)**:
+  - Admin dapat menambah ruangan aktif (siap dipinjam) dan mengubah kondisi menjadi Aman/Maintenance.
+  - Peng biasa tidak bisa mengakses menu manajemen ruangan.
 
 > Catatan: data booking disimpan di MySQL, jadi tetap ada setelah aplikasi ditutup.
 > Pastikan MySQL berjalan dan `.env` sudah sesuai sebelum membuka aplikasi.

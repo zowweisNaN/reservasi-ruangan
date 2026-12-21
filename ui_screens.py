@@ -395,14 +395,16 @@ def build_cancel_form_panel(
     return Panel(content, title="[C] Batalkan Booking", border_style="cyan")
 
 
-def build_footer(status_message: str = "") -> Panel:
+def build_footer(status_message: str = "", is_admin: bool = False) -> Panel:
     controls = (
         "[W/S atau Panah] Pilih Ruangan   "
         "[R] Refresh   "
         "[B] Booking   "
         "[C] Batalkan   "
-        "[Q] Keluar"
     )
+    if is_admin:
+        controls += "[A] Manajemen Ruangan   "
+    controls += "[Q] Keluar"
     content = Text()
     content.append(controls, style="bold white")
     if status_message:
@@ -417,6 +419,7 @@ def build_dashboard_layout(
     user_label: str = "Nanda (Mahasiswa)",
     status_message: str = "",
     auto_refresh: bool = True,
+    is_admin: bool = False,
 ) -> Layout:
     """Menyusun Layout Rich untuk dashboard TUI (dipakai oleh Live auto_refresh)."""
     selected_room = rooms[selected_index] if rooms and 0 <= selected_index < len(rooms) else None
@@ -446,7 +449,7 @@ def build_dashboard_layout(
     layout["right"].update(
         build_schedule_panel(room=selected_room, upcoming_bookings=upcoming_bookings)
     )
-    layout["footer"].update(build_footer(status_message=status_message))
+    layout["footer"].update(build_footer(status_message=status_message, is_admin=is_admin))
     return layout
 
 
@@ -466,6 +469,7 @@ def render_dashboard(
     user_label: str = "Nanda (Mahasiswa)",
     status_message: str = "",
     auto_refresh: bool = True,
+    is_admin: bool = False,
 ) -> None:
     """Merender layar dashboard TUI ke terminal (mode non-Live)."""
     layout = build_dashboard_layout(
@@ -475,6 +479,7 @@ def render_dashboard(
         user_label=user_label,
         status_message=status_message,
         auto_refresh=auto_refresh,
+        is_admin=is_admin,
     )
     clear_screen(console)
     console.print(layout)

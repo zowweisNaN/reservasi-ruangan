@@ -266,6 +266,13 @@ def _default_slot(room_id: int) -> Tuple[datetime, datetime]:
     return start, start + timedelta(hours=2)
 
 
+def _current_user_id() -> int:
+    """Mengembalikan id pengguna aktif (pastikan sudah login)."""
+    if db.CURRENT_USER_ID is None:
+        raise RuntimeError("Pengguna belum login.")
+    return db.CURRENT_USER_ID
+
+
 def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index: int) -> str:
     """Form pembuatan booking dengan pratinjau live; kembalikan pesan status."""
     room = _selected_room(rooms, selected_index)
@@ -324,7 +331,7 @@ def _booking_form(console: Console, rooms: List[RoomStatusInfo], selected_index:
         if choice in ("y", "yes"):
             try:
                 booking_id = db.create_booking(
-                    room.id, db.CURRENT_USER_ID, draft.title, start_dt, end_dt
+                    room.id, _current_user_id(), draft.title, start_dt, end_dt
                 )
                 return (
                     f"Booking berhasil #{booking_id}: {draft.title} "
@@ -371,11 +378,11 @@ def _cancel_form(console: Console, rooms: List[RoomStatusInfo], selected_index: 
         return f"Nomor harus antara 1 dan {len(bookings)}."
 
     booking = bookings[idx - 1]
-    if booking.user_id != db.CURRENT_USER_ID:
+    if booking.user_id != _current_user_id():
         return "Anda hanya bisa membatalkan booking milik sendiri."
     if input(f"Batalkan '{booking.title}'? [y/N]: ").strip().lower() not in ("y", "yes"):
         return "Pembatalan dibatalkan."
-    if db.cancel_booking(booking.id, db.CURRENT_USER_ID):
+    if db.cancel_booking(booking.id, _current_user_id()):
         return f"Booking '{booking.title}' dibatalkan."
     return "Gagal membatalkan booking."
 
@@ -402,8 +409,92 @@ def _login(console: Console) -> bool:
             continue
         db.CURRENT_USER_ID = int(user["id"])
         db.CURRENT_USER_NAME = str(user["name"])
+        db.CURRENT_USER_ROLE = str(user["role"])
         console.print(f"  [green]Login sebagai[/] {user['name']} ({user['nim_or_id']}).")
         return True
+
+
+def _admin_room_menu(console: Console) -> None:
+    """Menu admin: tambah ruangan dan ubah kondisi ruangan."""
+    while True:
+        clear_screen(console)
+        console.print("[bold]Manajemen Ruangan (Admin)[/]")
+        console.print("  1) Tambah ruangan")
+        console.print("  2) Ubah kondisi ruangan")
+        console.print("  0) Kembali")
+        choice = input("  Pilih: ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            _admin_add_room(console)
+        elif choice == "2":
+            _admin_change_condition(console)
+        else:
+            console.print("  [yellow]Pilihan tidak valid.[/]")
+            input("  Enter untuk kembali...")
+
+
+def _admin_add_room(console: Console) -> None:
+    console.print()
+    code = input("  Kode ruangan (mis. LAB-02): ").strip().upper()
+    name = input("  Nama ruangan: ").strip()
+    building = input("  Gedung: ").strip()
+    capacity_raw = input("  Kapasitas: ").strip()
+
+    if not code or not name or not building:
+        console.print("  [red]Kode, nama, dan gedung wajib diisi.[/]")
+        input("  Enter...")
+        return
+    try:
+        capacity = int(capacity_raw)
+    except ValueError:
+        console.print("  [red]Kapasitas harus angka.[/]")
+        input("  Enter...")
+        return
+    try:
+        room_id = db.add_room(code, name, building, capacity)
+    except ValueError as exc:
+        console.print(f"  [red]Gagal:[/] {exc}")
+        input("  Enter...")
+        return
+    console.print(f"  [green]Ruangan {code} ditambahkan (ID {room_id}).[/]")
+    input("  Enter...")
+
+
+def _admin_change_condition(console: Console) -> None:
+    rooms = db.get_rooms_with_status()
+    if not rooms:
+        console.print("  [yellow]Belum ada ruangan.[/]")
+        input("  Enter...")
+        return
+    console.print()
+    for idx, room in enumerate(rooms, start=1):
+        status = "MAINTENANCE" if not room.is_active else "AVAILABLE"
+        console.print(f"  {idx}) {room.code} - {room.name} ({status})")
+    raw = input("  Nomor ruangan (0 = batal): ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(rooms):
+        console.print("  [yellow]Pilihan tidak valid.[/]")
+        input("  Enter...")
+        return
+    room = rooms[int(raw) - 1]
+    console.print("  1) Aman (available)")
+    console.print("  2) Maintenance")
+    kondisi = input("  Kondisi baru (1/2): ").strip()
+    if kondisi == "1":
+        changed = db.set_room_active(room.id, True)
+        label = "Aman"
+    elif kondisi == "2":
+        changed = db.set_room_active(room.id, False)
+        label = "Maintenance"
+    else:
+        console.print("  [yellow]Pilihan tidak valid.[/]")
+        input("  Enter...")
+        return
+    if changed:
+        console.print(f"  [green]{room.code} sekarang: {label}.[/]")
+    else:
+        console.print("  [red]Gagal mengubah kondisi.[/]")
+    input("  Enter...")
 
 
 def main() -> int:
@@ -433,8 +524,19 @@ def main() -> int:
                 upcoming_bookings=upcoming,
                 status_message=status_message,
                 auto_refresh=AUTO_REFRESH,
+                is_admin=db.CURRENT_USER_ROLE == "admin",
             )
             cmd = read_command()
+            if cmd in ("A", "ADMIN"):
+                if db.CURRENT_USER_ROLE == "admin":
+                    clear_screen(console)
+                    _admin_room_menu(console)
+                    status_message = "Data ruangan diperbarui."
+                    status_expires_at = time.monotonic() + 3.0
+                    continue
+                status_message = "Akses ditolak: hanya admin."
+                status_expires_at = time.monotonic() + 3.0
+                continue
             if cmd in ("B", "C"):
                 if cmd == "B":
                     status_message = _booking_form(console, rooms, selected_index)
@@ -456,6 +558,7 @@ def main() -> int:
         upcoming_bookings=upcoming,
         status_message=status_message,
         auto_refresh=AUTO_REFRESH,
+        is_admin=db.CURRENT_USER_ROLE == "admin",
     )
 
     with Live(
@@ -477,11 +580,24 @@ def main() -> int:
                     upcoming_bookings=upcoming,
                     status_message=status_message,
                     auto_refresh=AUTO_REFRESH,
+                    is_admin=db.CURRENT_USER_ROLE == "admin",
                 )
             )
 
             cmd = read_command(timeout=REFRESH_INTERVAL_SECONDS)
             if not cmd:
+                continue
+
+            if cmd in ("A", "ADMIN"):
+                if db.CURRENT_USER_ROLE == "admin":
+                    live.stop()
+                    clear_screen(console)
+                    _admin_room_menu(console)
+                    clear_screen(console)
+                    live.start(refresh=True)
+                    continue
+                status_message = "Akses ditolak: hanya admin."
+                status_expires_at = time.monotonic() + 3.0
                 continue
 
             if cmd in ("B", "C"):
