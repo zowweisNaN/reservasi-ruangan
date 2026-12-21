@@ -24,6 +24,9 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
   - Booking baru langsung muncul di panel jadwal dan memengaruhi status ruangan.
 - **Batalkan Booking (`[C]`)**:
   - Memilih booking aktif/mendatang milik sendiri pada ruangan terpilih, lalu konfirmasi pembatalan.
+- **Login NIM**:
+  - Saat aplikasi dibuka, dimasukkan NIM terdaftar (contoh `2301001`) untuk menentukan peminjam.
+  - NIM tidak ditemukan akan diminta ulang; `Q` keluar dari login.
 
 > Catatan: data booking disimpan di MySQL, jadi tetap ada setelah aplikasi ditutup.
 > Pastikan MySQL berjalan dan `.env` sudah sesuai sebelum membuka aplikasi.

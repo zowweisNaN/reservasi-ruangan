@@ -23,6 +23,9 @@ from models import (
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 _INITIALIZED = False
 
+CURRENT_USER_ID: Optional[int] = None
+CURRENT_USER_NAME: Optional[str] = None
+
 
 class DatabaseUnavailableError(RuntimeError):
     """MySQL tidak dapat dijangkau atau schema gagal dijalankan."""
@@ -118,6 +121,18 @@ def _get_room(room_id: int) -> Optional[dict]:
             "SELECT id, code, name, building, capacity, is_active "
             "FROM rooms WHERE id = %s",
             (int(room_id),),
+        )
+    return rows[0] if rows else None
+
+
+def get_user_by_nim(nim_or_id: str) -> Optional[dict]:
+    """Mengembalikan data pengguna berdasarkan NIM, atau None bila tidak ada."""
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            "SELECT id, nim_or_id, name, role FROM users WHERE nim_or_id = %s",
+            (nim_or_id.strip(),),
         )
     return rows[0] if rows else None
 

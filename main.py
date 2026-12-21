@@ -380,6 +380,32 @@ def _cancel_form(console: Console, rooms: List[RoomStatusInfo], selected_index: 
     return "Gagal membatalkan booking."
 
 
+def _login(console: Console) -> bool:
+    """Meminta NIM pengguna aktif. Mengembalikan False bila user batal."""
+    console.print()
+    console.print("[bold]Sistem Reservasi Ruangan[/]")
+    console.print("Masukkan NIM terdaftar (Q untuk keluar).")
+    while True:
+        try:
+            nim = input("  NIM: ").strip()
+        except EOFError:
+            console.print()
+            return False
+        if nim.lower() in ("q", "quit", "0"):
+            return False
+        if not nim:
+            console.print("  [yellow]NIM tidak boleh kosong.[/]")
+            continue
+        user = db.get_user_by_nim(nim)
+        if user is None:
+            console.print(f"  [red]NIM '{nim}' tidak ditemukan.[/] Coba lagi.")
+            continue
+        db.CURRENT_USER_ID = int(user["id"])
+        db.CURRENT_USER_NAME = str(user["name"])
+        console.print(f"  [green]Login sebagai[/] {user['name']} ({user['nim_or_id']}).")
+        return True
+
+
 def main() -> int:
     console = Console()
     try:
@@ -388,6 +414,10 @@ def main() -> int:
         console.print(f"[red]Database tidak tersedia:[/] {exc}")
         console.print("[yellow]Pastikan MySQL berjalan dan file .env sudah benar, lalu coba lagi.[/]")
         return 1
+
+    if not _login(console):
+        console.print("Sampai jumpa!")
+        return 0
 
     selected_index = 0
     status_message = ""
