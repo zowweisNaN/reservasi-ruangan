@@ -42,6 +42,7 @@ INSERT IGNORE INTO rooms (code, name, building, capacity, is_active) VALUES
 ('AUD-01', 'Auditorium', 'Gedung A', 150, TRUE),
 ('HIMA-01', 'Ruangan HIMA', 'Gedung B', 40, TRUE),
 ('LAB-01', 'Lab Komputer 1', 'Gedung C', 35, TRUE),
+('R-304', 'Ruang 304', 'Gedung Primakara', 30, TRUE),
 ('RPT-01', 'Ruang Rapat', 'Gedung Rektorat', 20, FALSE);
 
 -- Seed Data Pengguna

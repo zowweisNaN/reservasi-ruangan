@@ -2,8 +2,9 @@
 
 Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memantau status ketersediaan ruangan kampus secara real-time dan melihat jadwal booking mendatang.
 
-> **Status Proyek (v0.1 — Fitur Awal Tanpa MySQL)**
-> Rilis awal ini berjalan langsung menggunakan data lokal (belum memerlukan server MySQL) agar bisa langsung dijalankan dan dilanjutkan bersama rekan tim pada commit berikutnya.
+> **Status Proyek (v0.2 — Data di MySQL)**
+> Rilis ini menyimpan ruangan, pengguna, dan booking di **MySQL**. Data booking
+> bertahan setelah aplikasi ditutup dan bisa dilihat lagi saat aplikasi dibuka.
 
 ## Fitur yang Sudah Tersedia
 
@@ -24,14 +25,12 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
 - **Batalkan Booking (`[C]`)**:
   - Memilih booking aktif/mendatang milik sendiri pada ruangan terpilih, lalu konfirmasi pembatalan.
 
-> Catatan: booking baru dan pembatalan disimpan di memori selama sesi (belum ada MySQL), jadi hilang setelah aplikasi ditutup.
+> Catatan: data booking disimpan di MySQL, jadi tetap ada setelah aplikasi ditutup.
+> Pastikan MySQL berjalan dan `.env` sudah sesuai sebelum membuka aplikasi.
 
-## Rencana Pengembangan Selanjutnya (Untuk Commit Rekan Tim)
+## Rencana Pengembangan Selanjutnya
 
-1. **Integrasi Database MySQL**
-   - Gunakan `schema.sql` dan `config.py` yang sudah disiapkan untuk menghubungkan `db.py` ke MySQL.
-   - Pindahkan `create_booking()` dan `cancel_booking()` dari penyimpanan sesi (memori) ke tabel `bookings`.
-2. **Redesign UI**
+1. **Redesign UI**
    - Merubah design template dengan design baru
 
 ## Struktur Proyek
@@ -40,26 +39,53 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
 reservasi-ruangan/
 ├── main.py              # Entry point & navigasi TUI
 ├── ui_screens.py        # Satu file TUI: Bagian 1 Zyuun (tabel), Bagian 2 Zowwe (seleksi), Bagian 3 shared (layout)
-├── db.py                # Penyedia data lokal & booking Tahap 4 (MySQL masih TODO)
+├── db.py                # Lapisan data MySQL (query ruangan & booking)
 ├── models.py            # Penentuan warna status & formatter tanggal/waktu
-├── config.py            # Template konfigurasi koneksi MySQL (.env)
+├── config.py            # Konfigurasi koneksi MySQL dari environment variables
 ├── schema.sql           # Blueprint DDL MySQL (rooms, users, bookings) + seed data
-├── requirements.txt     # Dependencies Python (saat ini hanya rich)
+├── requirements.txt     # Dependencies Python (rich, mysql-connector-python, python-dotenv)
 └── .env.example         # Template konfigurasi MySQL
 ```
 
 ## Cara Menjalankan
 
-1. **Install dependency (`rich`)**
+1. **Install dan jalankan MySQL** (MySQL Server atau MariaDB). Database dan tabel
+   dibuat otomatis oleh aplikasi pada pertama kali dijalankan (schema.sql juga
+   bisa dijalankan manual di client MySQL).
+
+2. **Buat file `.env`** di folder proyek dengan menyalin `.env.example`:
+
+   ```env
+   DB_HOST=localhost
+   DB_PORT=3306
+   DB_USER=root
+   DB_PASSWORD=
+   DB_NAME=kampus_room_reservation
+   ```
+
+   Isi `DB_PASSWORD` dengan kata sandi MySQL Anda.
+
+3. **Install dependency**:
 
    ```bash
    pip install -r requirements.txt
    ```
 
-2. **Jalankan Aplikasi**
+4. **Jalankan Aplikasi**:
+
    ```bash
    python main.py
    ```
+
+   Pertama kali dijalankan, aplikasi akan membuat database `kampus_room_reservation`,
+   tabel `rooms`, `users`, dan `bookings`, lalu memuat data contoh. Booking contoh
+   memakai waktu relatif terhadap saat schema dijalankan.
+
+Data booking bisa diperiksa langsung dengan client MySQL:
+
+```sql
+SELECT * FROM bookings ORDER BY start_datetime;
+```
 
 ### Kontrol di Dalam TUI
 

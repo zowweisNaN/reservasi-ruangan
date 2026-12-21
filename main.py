@@ -382,6 +382,13 @@ def _cancel_form(console: Console, rooms: List[RoomStatusInfo], selected_index: 
 
 def main() -> int:
     console = Console()
+    try:
+        db.init_db()
+    except db.DatabaseUnavailableError as exc:
+        console.print(f"[red]Database tidak tersedia:[/] {exc}")
+        console.print("[yellow]Pastikan MySQL berjalan dan file .env sudah benar, lalu coba lagi.[/]")
+        return 1
+
     selected_index = 0
     status_message = ""
     status_expires_at = 0.0
