@@ -8,6 +8,7 @@ from typing import List, Optional, Tuple
 
 from rich.console import Console
 from rich.live import Live
+from rich.table import Table
 
 import db
 from db import get_rooms_with_status, get_upcoming_bookings
@@ -497,6 +498,39 @@ def _admin_change_condition(console: Console) -> None:
     input("  Enter...")
 
 
+def _show_report(console: Console) -> None:
+    rows = db.get_booking_report()
+    clear_screen(console)
+    console.print("[bold]Laporan Booking per Ruangan[/]")
+    console.print("[dim]Memakai JOIN bookings + rooms dan GROUP BY.[/]\n")
+
+    table = Table(show_header=True, header_style="cyan")
+    table.add_column("Kode", style="cyan")
+    table.add_column("Ruangan")
+    table.add_column("Total", justify="right")
+    table.add_column("Aktif", justify="right")
+    table.add_column("Batal", justify="right")
+    table.add_column("Durasi (jam)", justify="right")
+
+    total_booking = 0
+    for row in rows:
+        total_booking += int(row["total_booking"])
+        table.add_row(
+            str(row["code"]),
+            str(row["name"]),
+            str(row["total_booking"]),
+            str(row["aktif"]),
+            str(row["batal"]),
+            f"{int(row['total_menit']) / 60:.1f}",
+        )
+    console.print(table)
+    console.print(
+        f"\n[bold]Total booking:[/] {total_booking}   "
+        f"[bold]Jumlah ruangan:[/] {len(rows)}"
+    )
+    input("  Enter untuk kembali...")
+
+
 def main() -> int:
     console = Console()
     try:
@@ -535,6 +569,12 @@ def main() -> int:
                     status_expires_at = time.monotonic() + 3.0
                     continue
                 status_message = "Akses ditolak: hanya admin."
+                status_expires_at = time.monotonic() + 3.0
+                continue
+            if cmd == "L":
+                clear_screen(console)
+                _show_report(console)
+                status_message = "Laporan ditampilkan."
                 status_expires_at = time.monotonic() + 3.0
                 continue
             if cmd in ("B", "C"):
@@ -598,6 +638,14 @@ def main() -> int:
                     continue
                 status_message = "Akses ditolak: hanya admin."
                 status_expires_at = time.monotonic() + 3.0
+                continue
+
+            if cmd == "L":
+                live.stop()
+                clear_screen(console)
+                _show_report(console)
+                clear_screen(console)
+                live.start(refresh=True)
                 continue
 
             if cmd in ("B", "C"):

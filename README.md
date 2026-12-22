@@ -30,6 +30,9 @@ Aplikasi Terminal User Interface (TUI) berbasis **Python (`rich`)** untuk memant
 - **Manajemen Ruangan (Admin)**:
   - Admin dapat menambah ruangan aktif (siap dipinjam) dan mengubah kondisi menjadi Aman/Maintenance.
   - Peng biasa tidak bisa mengakses menu manajemen ruangan.
+- **Laporan Booking ([L])**:
+  - Menampilkan tabel booking per ruangan (total, aktif, batal, dan durasi) memakai `JOIN` + `GROUP BY`.
+  - Ruangan tanpa booking tetap muncul dengan nilai nol.
 
 > Catatan: data booking disimpan di MySQL, jadi tetap ada setelah aplikasi ditutup.
 > Pastikan MySQL berjalan dan `.env` sudah sesuai sebelum membuka aplikasi.
@@ -48,7 +51,9 @@ reservasi-ruangan/
 ├── db.py                # Lapisan data MySQL (query ruangan & booking)
 ├── models.py            # Penentuan warna status & formatter tanggal/waktu
 ├── config.py            # Konfigurasi koneksi MySQL dari environment variables
-├── schema.sql           # Blueprint DDL MySQL (rooms, users, bookings) + seed data
+├── schema.sql           # Blueprint DDL MySQL (rooms, users, bookings) + seed data 10 baris
+├── queries.sql          # 5 query laporan: JOIN, GROUP BY, dan agregasi
+├── deletes.sql          # Contoh DELETE bookings/rooms dalam transaction + ROLLBACK
 ├── requirements.txt     # Dependencies Python (rich, mysql-connector-python, python-dotenv)
 └── .env.example         # Template konfigurasi MySQL
 ```
@@ -93,10 +98,17 @@ Data booking bisa diperiksa langsung dengan client MySQL:
 SELECT * FROM bookings ORDER BY start_datetime;
 ```
 
+## Query SQL & DELETE
+
+- `queries.sql` berisi 5 query laporan: detail booking dengan JOIN, jumlah booking per ruangan dengan GROUP BY/agregasi, total booking per pengguna, agregasi durasi booking, dan filter booking mendatang.
+- `deletes.sql` berisi contoh operasi DELETE untuk `bookings` (berdasarkan id, seluruh booking sebuah ruangan, dan booking milik pengguna) serta DELETE `rooms`. Semua contoh dibungkus `START TRANSACTION ... ROLLBACK` agar aman; ganti `ROLLBACK` menjadi `COMMIT` bila memang ingin menghapus permanen.
+- `schema.sql` memuat 10 baris data contoh: 10 ruangan, 10 pengguna, dan 10 booking.
+
 ### Kontrol di Dalam TUI
 
 - `W` / `S` atau **Panah Atas / Bawah** (atau angka `1`–`4`): pilih ruangan
 - `B`: form booking ruangan terpilih (dengan cek bentrok otomatis)
 - `C`: batalkan booking milik sendiri pada ruangan terpilih
+- `L`: laporan booking per ruangan (`JOIN` + `GROUP BY`)
 - `R`: refresh tampilan
 - `Q`: keluar dari aplikasi

@@ -289,6 +289,32 @@ def get_rooms_with_status() -> List[RoomStatusInfo]:
     return result
 
 
+def get_booking_report() -> List[dict]:
+    """Laporan booking per ruangan memakai JOIN + GROUP BY.
+
+    Ruangan tanpa booking tetap muncul dengan nol (LEFT JOIN).
+    """
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            """
+            SELECT r.id, r.code, r.name,
+                   COUNT(b.id) AS total_booking,
+                   COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN 1 ELSE 0 END), 0) AS aktif,
+                   COALESCE(SUM(CASE WHEN b.status = 'cancelled' THEN 1 ELSE 0 END), 0) AS batal,
+                   COALESCE(SUM(CASE WHEN b.status = 'confirmed'
+                                    THEN TIMESTAMPDIFF(MINUTE, b.start_datetime, b.end_datetime)
+                                    ELSE 0 END), 0) AS total_menit
+            FROM rooms r
+            LEFT JOIN bookings b ON b.room_id = r.id
+            GROUP BY r.id, r.code, r.name
+            ORDER BY r.code
+            """,
+        )
+    return rows
+
+
 def get_upcoming_bookings(room_id: int) -> List[BookingInfo]:
     """Mengambil jadwal booking mendatang (dan yang sedang berjalan) untuk satu ruangan."""
     return _load_upcoming(room_id)

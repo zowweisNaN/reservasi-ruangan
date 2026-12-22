@@ -401,6 +401,7 @@ def build_footer(status_message: str = "", is_admin: bool = False) -> Panel:
         "[R] Refresh   "
         "[B] Booking   "
         "[C] Batalkan   "
+        "[L] Laporan   "
     )
     if is_admin:
         controls += "[A] Manajemen Ruangan   "
