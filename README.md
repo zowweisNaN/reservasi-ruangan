@@ -109,6 +109,16 @@ SELECT * FROM bookings ORDER BY start_datetime;
 - `W` / `S` atau **Panah Atas / Bawah** (atau angka `1`–`4`): pilih ruangan
 - `B`: form booking ruangan terpilih (dengan cek bentrok otomatis)
 - `C`: batalkan booking milik sendiri pada ruangan terpilih
+- `A`: manajemen ruangan (khusus admin)
 - `L`: laporan booking per ruangan (`JOIN` + `GROUP BY`)
 - `R`: refresh tampilan
 - `Q`: keluar dari aplikasi
+
+### Akun Contoh (Seed Data)
+
+| NIM / ID | Nama | Role |
+| --- | --- | --- |
+| `2301001` | Nanda (Mahasiswa) | `user` |
+| `2301003` – `2301009` | Mahasiswa lainnya | `user` |
+| `ADM-01` | Admin Sarpras | `admin` |
+| `ADM-02` | Admin Sarpras 2 | `admin` |
