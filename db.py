@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 
 import mysql.connector
 
-from config import get_db_config
+from config import ENV_PATH, get_db_config
 from models import (
     BookingInfo,
     RoomStatusInfo,
@@ -34,7 +34,13 @@ class DatabaseUnavailableError(RuntimeError):
 
 def _connect(database: bool = True):
     """Buat koneksi baru ke MySQL. database=False dipakai untuk membuat DB."""
-    cfg = get_db_config()
+    try:
+        cfg = get_db_config()
+    except ValueError as exc:
+        raise DatabaseUnavailableError(
+            f"Konfigurasi .env tidak valid: {exc}"
+        ) from exc
+
     try:
         return mysql.connector.connect(
             host=cfg.host,
@@ -42,13 +48,21 @@ def _connect(database: bool = True):
             user=cfg.user,
             password=cfg.password,
             database=cfg.database if database else None,
+            connection_timeout=5,
             autocommit=False,
         )
     except mysql.connector.Error as exc:
+        env_hint = (
+            ""
+            if ENV_PATH.is_file()
+            else " File .env belum ditemukan — salin .env.example menjadi .env "
+            "(Windows: copy .env.example .env | macOS/Linux: cp .env.example .env) "
+            "lalu sesuaikan DB_PASSWORD."
+        )
         raise DatabaseUnavailableError(
             "Tidak bisa terhubung ke MySQL. Pastikan MySQL berjalan dan .env "
-            f"berisi konfigurasi yang benar ({cfg.user}@{cfg.host}:{cfg.port}). "
-            f"Detail: {exc.msg}"
+            f"berisi konfigurasi yang benar ({cfg.user}@{cfg.host}:{cfg.port})."
+            f"{env_hint} Detail: {exc.msg}"
         ) from exc
 
 

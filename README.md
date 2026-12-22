@@ -60,11 +60,52 @@ reservasi-ruangan/
 
 ## Cara Menjalankan
 
-1. **Install dan jalankan MySQL** (MySQL Server atau MariaDB). Database dan tabel
-   dibuat otomatis oleh aplikasi pada pertama kali dijalankan (schema.sql juga
-   bisa dijalankan manual di client MySQL).
+### Prasyarat
+- **Python 3.8+** (`python --version` atau `python3 --version`)
+- **MySQL Server** atau **MariaDB** (misalnya via XAMPP, Laragon, atau installer MySQL)
 
-2. **Buat file `.env`** di folder proyek dengan menyalin `.env.example`:
+### Langkah Instalasi
+
+1. **Clone repository** lalu masuk ke folder proyek:
+
+   ```bash
+   git clone https://github.com/zowweisNaN/reservasi-ruangan.git
+   cd reservasi-ruangan
+   ```
+
+2. **(Disarankan) Buat & aktifkan virtual environment**:
+
+   - Windows (PowerShell):
+     ```powershell
+     python -m venv .venv
+     .venv\Scripts\Activate.ps1
+     ```
+   - macOS / Linux:
+     ```bash
+     python3 -m venv .venv
+     source .venv/bin/activate
+     ```
+
+3. **Install dependency**:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+4. **Jalankan MySQL / MariaDB** (pastikan service aktif di port `3306` atau sesuai konfigurasi Anda).
+
+5. **Buat file `.env`** dengan menyalin `.env.example`:
+
+   - Windows (PowerShell / CMD):
+     ```bash
+     copy .env.example .env
+     ```
+   - macOS / Linux:
+     ```bash
+     cp .env.example .env
+     ```
+
+   Isi sesuai pengaturan MySQL lokal Anda:
 
    ```env
    DB_HOST=localhost
@@ -74,23 +115,23 @@ reservasi-ruangan/
    DB_NAME=kampus_room_reservation
    ```
 
-   Isi `DB_PASSWORD` dengan kata sandi MySQL Anda.
+   Isi `DB_PASSWORD` dengan kata sandi MySQL Anda (biarkan kosong jika memakai default XAMPP/Laragon tanpa password).
 
-3. **Install dependency**:
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Jalankan Aplikasi**:
+6. **Jalankan Aplikasi**:
 
    ```bash
    python main.py
    ```
 
-   Pertama kali dijalankan, aplikasi akan membuat database `kampus_room_reservation`,
-   tabel `rooms`, `users`, dan `bookings`, lalu memuat data contoh. Booking contoh
-   memakai waktu relatif terhadap saat schema dijalankan.
+   Pertama kali dijalankan, aplikasi otomatis membuat database `kampus_room_reservation`,
+   tabel `rooms`, `users`, dan `bookings`, lalu memuat data contoh (waktu relatif
+   terhadap saat schema dijalankan).
+
+   > **Catatan Troubleshooting:**
+   > - `Dependency '...' belum terinstall`: jalankan ulang `pip install -r requirements.txt`.
+   > - `Tidak bisa terhubung ke MySQL`: pastikan MySQL/MariaDB sudah *Start*, file `.env` ada, dan `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD` sesuai.
+   > - `Access denied for user`: periksa kembali `DB_USER` dan `DB_PASSWORD` di `.env`.
+   > - Pada macOS/Linux, gunakan `python3` dan `pip3` jika perintah `python`/`pip` tidak tersedia.
 
 Data booking bisa diperiksa langsung dengan client MySQL:
 

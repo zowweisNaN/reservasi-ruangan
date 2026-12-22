@@ -6,11 +6,16 @@ import time
 from datetime import date, datetime, time as dt_time, timedelta
 from typing import List, Optional, Tuple
 
-from rich.console import Console
-from rich.live import Live
-from rich.table import Table
-
-import db
+try:
+    from rich.console import Console
+    from rich.live import Live
+    from rich.table import Table
+    import db
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        f"Dependency '{exc.name}' belum terinstall.\n"
+        "Jalankan: pip install -r requirements.txt"
+    ) from exc
 from db import get_rooms_with_status, get_upcoming_bookings
 from models import BookingInfo, RoomStatusInfo, format_date, format_time_range
 from ui_screens import (
@@ -556,6 +561,7 @@ def main() -> int:
                 rooms=rooms,
                 selected_index=selected_index,
                 upcoming_bookings=upcoming,
+                user_label=db.CURRENT_USER_NAME or "User",
                 status_message=status_message,
                 auto_refresh=AUTO_REFRESH,
                 is_admin=db.CURRENT_USER_ROLE == "admin",
@@ -596,6 +602,7 @@ def main() -> int:
         rooms=rooms,
         selected_index=selected_index,
         upcoming_bookings=upcoming,
+        user_label=db.CURRENT_USER_NAME or "User",
         status_message=status_message,
         auto_refresh=AUTO_REFRESH,
         is_admin=db.CURRENT_USER_ROLE == "admin",
@@ -618,6 +625,7 @@ def main() -> int:
                     rooms=rooms,
                     selected_index=selected_index,
                     upcoming_bookings=upcoming,
+                    user_label=db.CURRENT_USER_NAME or "User",
                     status_message=status_message,
                     auto_refresh=AUTO_REFRESH,
                     is_admin=db.CURRENT_USER_ROLE == "admin",

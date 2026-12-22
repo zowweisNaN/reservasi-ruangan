@@ -210,7 +210,7 @@ def _use_full_header() -> bool:
 def build_header(
     user_label: str,
     auto_refresh: bool = True,
-    full_logo: bool | None = None,
+    full_logo: Optional[bool] = None,
 ) -> Panel:
     now_str = datetime.now().strftime("%H:%M:%S")
     if full_logo is None:
