@@ -1,14 +1,18 @@
-"""Lapisan data lokal (tanpa MySQL) untuk status ruangan dan jadwal booking.
+"""Lapisan data MySQL untuk status ruangan dan jadwal booking.
 
-Data booking baru dan pembatalan disimpan di memori selama sesi agar bisa
-dipakai langsung tanpa server. Integrasi MySQL (lihat schema.sql & config.py)
-masih menjadi tugas commit berikutnya, dengan fungsi publik yang sama.
+Semua data ruangan, pengguna, dan booking disimpan di MySQL (lihat schema.sql
+dan config.py). Fungsi publik di bawah ini mempertahankan signature yang sama
+dengan versi penyimpanan memori sebelumnya, sehingga main.py tidak berubah.
 """
 
-from dataclasses import replace
-from datetime import datetime, timedelta
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import mysql.connector
+
+from config import get_db_config
 from models import (
     BookingInfo,
     RoomStatusInfo,
@@ -16,175 +20,308 @@ from models import (
     format_short_datetime,
 )
 
-_SAMPLE_ROOMS = [
-    {
-        "id": 1,
-        "code": "AUD-01",
-        "name": "Auditorium",
-        "building": "Gedung Primakara",
-        "capacity": 150,
-        "is_active": True,
-    },
-    {
-        "id": 2,
-        "code": "HIMA-01",
-        "name": "Ruangan HIMA",
-        "building": "Gedung Primakara",
-        "capacity": 40,
-        "is_active": True,
-    },
-    {
-        "id": 3,
-        "code": "LAB-01",
-        "name": "Lab Komputer 1",
-        "building": "Gedung Primakara",
-        "capacity": 35,
-        "is_active": True,
-    },
-    {
-        "id": 4,
-        "code": "RPT-01",
-        "name": "Ruang Rapat",
-        "building": "Gedung Primakara",
-        "capacity": 20,
-        "is_active": False,
-    },
-    {
-        "id": 5,
-        "code": "R-304",
-        "name": "Ruang 304",
-        "building": "Gedung Primakara",
-        "capacity": 30,
-        "is_active": True,
-    },
-]
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+_INITIALIZED = False
+
+CURRENT_USER_ID: Optional[int] = None
+CURRENT_USER_NAME: Optional[str] = None
+CURRENT_USER_ROLE: Optional[str] = None
 
 
-CURRENT_USER_ID = 1
-CURRENT_USER_NAME = "Nanda (Mahasiswa)"
-
-# Booking yang dibuat/dibatalkan dalam sesi; menimpa data sampel berid sama.
-_SESSION_BOOKINGS: Dict[int, BookingInfo] = {}
+class DatabaseUnavailableError(RuntimeError):
+    """MySQL tidak dapat dijangkau atau schema gagal dijalankan."""
 
 
-def _all_bookings() -> List[BookingInfo]:
-    """Menggabungkan booking sampel dengan perubahan sesi."""
-    bookings = {booking.id: booking for booking in _build_sample_bookings()}
-    bookings.update(_SESSION_BOOKINGS)
-    return list(bookings.values())
+def _connect(database: bool = True):
+    """Buat koneksi baru ke MySQL. database=False dipakai untuk membuat DB."""
+    cfg = get_db_config()
+    try:
+        return mysql.connector.connect(
+            host=cfg.host,
+            port=cfg.port,
+            user=cfg.user,
+            password=cfg.password,
+            database=cfg.database if database else None,
+            autocommit=False,
+        )
+    except mysql.connector.Error as exc:
+        raise DatabaseUnavailableError(
+            "Tidak bisa terhubung ke MySQL. Pastikan MySQL berjalan dan .env "
+            f"berisi konfigurasi yang benar ({cfg.user}@{cfg.host}:{cfg.port}). "
+            f"Detail: {exc.msg}"
+        ) from exc
+
+
+def _split_sql(script: str) -> List[str]:
+    """Memecah script SQL menjadi statement per statement (schema sederhana)."""
+    statements: List[str] = []
+    buffer: List[str] = []
+    for line in script.splitlines(keepends=True):
+        if line.lstrip().startswith("--"):
+            continue
+        if ";" in line:
+            head, _, tail = line.partition(";")
+            buffer.append(head)
+            statements.append("".join(buffer).strip())
+            buffer = [tail]
+        else:
+            buffer.append(line)
+    remainder = "".join(buffer).strip()
+    if remainder:
+        statements.append(remainder)
+    return [statement for statement in statements if statement]
+
+
+def init_db() -> None:
+    """Buat database/tabel bila perlu dan muat seed data (sekali per proses)."""
+    global _INITIALIZED
+    if _INITIALIZED:
+        return
+
+    if not SCHEMA_PATH.is_file():
+        raise DatabaseUnavailableError(f"schema.sql tidak ditemukan di {SCHEMA_PATH}.")
+
+    script = SCHEMA_PATH.read_text(encoding="utf-8")
+    try:
+        # schema.sql memuat CREATE DATABASE/USE, jadi koneksi awal tanpa database.
+        with closing(_connect(database=False)) as conn, conn.cursor() as cur:
+            for statement in _split_sql(script):
+                cur.execute(statement)
+            conn.commit()
+    except mysql.connector.Error as exc:
+        raise DatabaseUnavailableError(
+            "Gagal menjalankan schema.sql. Pastikan akun MySQL punya izin "
+            f"CREATE/INSERT. Detail: {exc.msg}"
+        ) from exc
+
+    _INITIALIZED = True
+
+
+def _ensure_ready() -> None:
+    if not _INITIALIZED:
+        init_db()
+
+
+def _fetch_all(cur, sql: str, params: Tuple = ()) -> List[dict]:
+    cur.execute(sql, params)
+    rows = cur.fetchall()
+    if not rows:
+        return []
+    if isinstance(rows[0], dict):
+        return rows
+    columns = [column[0] for column in cur.description]
+    return [dict(zip(columns, row)) for row in rows]
 
 
 def _get_room(room_id: int) -> Optional[dict]:
     """Mengembalikan data ruangan berdasarkan id, atau None."""
-    return next((room for room in _SAMPLE_ROOMS if int(room["id"]) == room_id), None)
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            "SELECT id, code, name, building, capacity, is_active "
+            "FROM rooms WHERE id = %s",
+            (int(room_id),),
+        )
+    return rows[0] if rows else None
 
 
-def _build_sample_bookings() -> List[BookingInfo]:
-    """Membuat jadwal contoh relatif terhadap waktu saat ini."""
-    now = datetime.now().replace(second=0, microsecond=0)
-    return [
-        BookingInfo(
-            id=1,
-            room_id=1,
-            user_id=2,
-            user_name="Panitia Kegiatan Kampus",
-            title="Rapat Besar UKM",
-            start_datetime=now - timedelta(hours=1),
-            end_datetime=now + timedelta(hours=3),
-            status="confirmed",
-        ),
-        BookingInfo(
-            id=2,
-            room_id=1,
-            user_id=2,
-            user_name="Panitia Kegiatan Kampus",
-            title="Seminar Nasional",
-            start_datetime=now + timedelta(days=1),
-            end_datetime=now + timedelta(days=1, hours=3),
-            status="confirmed",
-        ),
-        BookingInfo(
-            id=3,
-            room_id=1,
-            user_id=1,
-            user_name="Nanda (Mahasiswa)",
-            title="Workshop Desain UI/UX",
-            start_datetime=now + timedelta(days=2),
-            end_datetime=now + timedelta(days=2, hours=3),
-            status="confirmed",
-        ),
-        BookingInfo(
-            id=4,
-            room_id=2,
-            user_id=1,
-            user_name="Nanda (Mahasiswa)",
-            title="Rapat Pengurus HIMA",
-            start_datetime=now + timedelta(hours=5),
-            end_datetime=now + timedelta(hours=7),
-            status="confirmed",
-        ),
-    ]
+def get_user_by_nim(nim_or_id: str) -> Optional[dict]:
+    """Mengembalikan data pengguna berdasarkan NIM, atau None bila tidak ada."""
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            "SELECT id, nim_or_id, name, role FROM users WHERE nim_or_id = %s",
+            (nim_or_id.strip(),),
+        )
+    return rows[0] if rows else None
 
 
-def _load_local_snapshot() -> Tuple[List[RoomStatusInfo], Dict[int, List[BookingInfo]]]:
+def add_room(code: str, name: str, building: str, capacity: int) -> int:
+    """Menambahkan ruangan aktif (bisa dipinjam); kembalikan id ruangan baru."""
+    code = code.strip().upper()
+    name = name.strip()
+    building = building.strip()
+    if not code or not name or not building:
+        raise ValueError("Kode, nama, dan gedung ruangan wajib diisi.")
+    if len(code) > 20 or len(name) > 100 or len(building) > 100:
+        raise ValueError("Kode/nama/gedung terlalu panjang (maks. 20/100/100 karakter).")
+    try:
+        capacity = int(capacity)
+    except (TypeError, ValueError):
+        raise ValueError("Kapasitas harus angka.")
+    if capacity <= 0:
+        raise ValueError("Kapasitas harus lebih dari 0.")
+
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM rooms WHERE code = %s", (code,))
+        if cur.fetchone():
+            raise ValueError(f"Kode ruangan '{code}' sudah ada.")
+        cur.execute(
+            "INSERT INTO rooms (code, name, building, capacity, is_active) "
+            "VALUES (%s, %s, %s, %s, TRUE)",
+            (code, name, building, capacity),
+        )
+        room_id = cur.lastrowid
+        conn.commit()
+    return int(room_id)
+
+
+def set_room_active(room_id: int, is_active: bool) -> bool:
+    """Aktifkan (aman/dapat dipinjam) atau nonaktifkan (maintenance) ruangan."""
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE rooms SET is_active = %s WHERE id = %s",
+            (1 if is_active else 0, int(room_id)),
+        )
+        changed = cur.rowcount == 1
+        conn.commit()
+    return changed
+
+
+def _build_booking_info(row: dict) -> BookingInfo:
+    return BookingInfo(
+        id=int(row["id"]),
+        room_id=int(row["room_id"]),
+        user_id=int(row["user_id"]),
+        user_name=str(row["user_name"]),
+        title=str(row["title"]),
+        start_datetime=row["start_datetime"],
+        end_datetime=row["end_datetime"],
+        status=str(row["status"]),
+    )
+
+
+_BOOKING_SELECT = """
+    SELECT b.id, b.room_id, b.user_id, u.name AS user_name, b.title,
+           b.start_datetime, b.end_datetime, b.status
+    FROM bookings b
+    JOIN users u ON u.id = b.user_id
+"""
+
+
+def _load_upcoming(room_id: int) -> List[BookingInfo]:
+    """Ambil booking aktif/mendatang satu ruangan (status bukan cancelled)."""
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            _BOOKING_SELECT
+            + """
+            WHERE b.room_id = %s
+              AND b.status <> 'cancelled'
+              AND b.end_datetime >= NOW()
+            ORDER BY b.start_datetime
+            """,
+            (int(room_id),),
+        )
+    return [_build_booking_info(row) for row in rows]
+
+
+def get_rooms_with_status() -> List[RoomStatusInfo]:
+    """Mengambil daftar ruangan beserta status warna (Merah/Hijau/Kuning)."""
+    _ensure_ready()
     now = datetime.now()
-    bookings = _all_bookings()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            """
+            SELECT r.id, r.code, r.name, r.building, r.capacity, r.is_active,
+                   b.id AS booking_id, b.user_id, b.title, b.start_datetime,
+                   b.end_datetime, b.status, u.name AS user_name
+            FROM rooms r
+            LEFT JOIN bookings b
+              ON b.room_id = r.id
+             AND b.status <> 'cancelled'
+             AND b.end_datetime >= NOW()
+            LEFT JOIN users u ON u.id = b.user_id
+            ORDER BY r.id, b.start_datetime
+            """,
+        )
 
-    upcoming_by_room: Dict[int, List[BookingInfo]] = {
-        int(room["id"]): [] for room in _SAMPLE_ROOMS
-    }
-    for booking in sorted(bookings, key=lambda b: b.start_datetime):
-        if booking.end_datetime >= now and booking.status != "cancelled":
-            upcoming_by_room.setdefault(booking.room_id, []).append(booking)
+    rooms: Dict[int, dict] = {}
+    upcoming_by_room: Dict[int, List[BookingInfo]] = {}
+    for row in rows:
+        room_id = int(row["id"])
+        rooms.setdefault(room_id, row)
+        if row["booking_id"] is None:
+            continue
+        upcoming_by_room.setdefault(room_id, []).append(
+            _build_booking_info(
+                {
+                    "id": row["booking_id"],
+                    "room_id": room_id,
+                    "user_id": row["user_id"],
+                    "user_name": row["user_name"],
+                    "title": row["title"],
+                    "start_datetime": row["start_datetime"],
+                    "end_datetime": row["end_datetime"],
+                    "status": row["status"],
+                }
+            )
+        )
 
-    rooms: List[RoomStatusInfo] = []
-    for room in _SAMPLE_ROOMS:
-        room_id = int(room["id"])
-        room_bookings = upcoming_by_room.get(room_id, [])
-
+    result: List[RoomStatusInfo] = []
+    for room_id, room in rooms.items():
+        upcoming = upcoming_by_room.get(room_id, [])
         active_booking = next(
             (
-                b
-                for b in room_bookings
-                if b.status == "confirmed"
-                and b.start_datetime <= now <= b.end_datetime
+                booking
+                for booking in upcoming
+                if booking.start_datetime <= now <= booking.end_datetime
             ),
             None,
         )
         next_booking = next(
-            (
-                b
-                for b in room_bookings
-                if b.status == "confirmed" and b.start_datetime > now
-            ),
+            (booking for booking in upcoming if booking.start_datetime > now),
             None,
         )
-
-        rooms.append(
+        result.append(
             determine_room_status(
                 room=room,
                 active_booking=active_booking,
                 next_booking=next_booking,
             )
         )
+    return result
 
-    return rooms, upcoming_by_room
 
+def get_booking_report() -> List[dict]:
+    """Laporan booking per ruangan memakai JOIN + GROUP BY.
 
-def get_rooms_with_status() -> List[RoomStatusInfo]:
-    """Mengambil daft ar ruangan beserta status warna (Merah/Hijau/Kuning)."""
-    rooms, _ = _load_local_snapshot()
-    return rooms
+    Ruangan tanpa booking tetap muncul dengan nol (LEFT JOIN).
+    """
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(
+            cur,
+            """
+            SELECT r.id, r.code, r.name,
+                   COUNT(b.id) AS total_booking,
+                   COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN 1 ELSE 0 END), 0) AS aktif,
+                   COALESCE(SUM(CASE WHEN b.status = 'cancelled' THEN 1 ELSE 0 END), 0) AS batal,
+                   COALESCE(SUM(CASE WHEN b.status = 'confirmed'
+                                    THEN TIMESTAMPDIFF(MINUTE, b.start_datetime, b.end_datetime)
+                                    ELSE 0 END), 0) AS total_menit
+            FROM rooms r
+            LEFT JOIN bookings b ON b.room_id = r.id
+            GROUP BY r.id, r.code, r.name
+            ORDER BY r.code
+            """,
+        )
+    return rows
 
 
 def get_upcoming_bookings(room_id: int) -> List[BookingInfo]:
     """Mengambil jadwal booking mendatang (dan yang sedang berjalan) untuk satu ruangan."""
-    _, upcoming_by_room = _load_local_snapshot()
-    return upcoming_by_room.get(room_id, [])
+    return _load_upcoming(room_id)
 
 
 # ==============================================================================
-# Integrasi booking (Tahap 4) — backend lokal, siap pindah ke MySQL
+# Integrasi booking (Tahap 4) — backend MySQL
 # ==============================================================================
 
 def _find_conflict(
@@ -194,14 +331,22 @@ def _find_conflict(
     exclude_booking_id: Optional[int] = None,
 ) -> Optional[BookingInfo]:
     """Mengembalikan booking yang menyebabkan bentrok, jika ada."""
-    for booking in _all_bookings():
-        if booking.room_id != room_id or booking.status == "cancelled":
-            continue
-        if exclude_booking_id is not None and booking.id == exclude_booking_id:
-            continue
-        if booking.start_datetime < end_dt and booking.end_datetime > start_dt:
-            return booking
-    return None
+    _ensure_ready()
+    sql = _BOOKING_SELECT + """
+        WHERE b.room_id = %s
+          AND b.status <> 'cancelled'
+          AND b.start_datetime < %s
+          AND b.end_datetime > %s
+    """
+    params: Tuple = (int(room_id), end_dt, start_dt)
+    if exclude_booking_id is not None:
+        sql += " AND b.id <> %s"
+        params += (int(exclude_booking_id),)
+    sql += " ORDER BY b.start_datetime LIMIT 1"
+
+    with closing(_connect()) as conn, conn.cursor(dictionary=True) as cur:
+        rows = _fetch_all(cur, sql, params)
+    return _build_booking_info(rows[0]) if rows else None
 
 
 def check_booking_conflict(
@@ -221,7 +366,7 @@ def create_booking(
     start_dt: datetime,
     end_dt: datetime,
 ) -> int:
-    """Validasi booking lalu simpan ke data sesi; kembalikan id booking baru."""
+    """Validasi booking lalu simpan ke tabel bookings; kembalikan id booking baru."""
     title = title.strip()
     if not title:
         raise ValueError("Nama kegiatan tidak boleh kosong.")
@@ -247,24 +392,27 @@ def create_booking(
             f"{format_short_datetime(conflict.end_datetime)})."
         )
 
-    booking_id = max([booking.id for booking in _all_bookings()] + [0]) + 1
-    _SESSION_BOOKINGS[booking_id] = BookingInfo(
-        id=booking_id,
-        room_id=room_id,
-        user_id=user_id,
-        user_name=CURRENT_USER_NAME,
-        title=title,
-        start_datetime=start_dt,
-        end_datetime=end_dt,
-        status="confirmed",
-    )
-    return booking_id
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO bookings (room_id, user_id, title, start_datetime, "
+            "end_datetime, status) VALUES (%s, %s, %s, %s, %s, 'confirmed')",
+            (int(room_id), int(user_id), title, start_dt, end_dt),
+        )
+        booking_id = cur.lastrowid
+        conn.commit()
+    return int(booking_id)
 
 
 def cancel_booking(booking_id: int, user_id: int) -> bool:
     """Tandai booking sebagai 'cancelled' milik peminjam yang sama."""
-    booking = next((item for item in _all_bookings() if item.id == booking_id), None)
-    if booking is None or booking.user_id != user_id or booking.status == "cancelled":
-        return False
-    _SESSION_BOOKINGS[booking_id] = replace(booking, status="cancelled")
-    return True
+    _ensure_ready()
+    with closing(_connect()) as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE bookings SET status = 'cancelled' "
+            "WHERE id = %s AND user_id = %s AND status <> 'cancelled'",
+            (int(booking_id), int(user_id)),
+        )
+        changed = cur.rowcount == 1
+        conn.commit()
+    return changed
